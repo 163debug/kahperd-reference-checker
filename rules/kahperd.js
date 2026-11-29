@@ -162,7 +162,7 @@ const Kahperd = (() => {
       if(value==null)unavailable=true;
     }
     const status=missing?error:unavailable?review:ok;
-    r.formatChecks.push({field,label,status,ref:rules[ref]});
+    r.formatChecks.push({field,label,status,start,end,key,ref:rules[ref]});
     if(missing)note(r,'journal-style-missing',error,ref,start,end,field+'에 '+label+' 서식이 필요한 부분이 있습니다.','일반체로 명시된 글자를 확인하고 원고에서 '+label+' 서식을 적용하세요.');
     else if(unavailable)note(r,'journal-format',review,ref,start,end,'서식 확인 필요 · '+field,'서식 정보가 전달되지 않아 굵게/이탤릭은 확인할 수 없습니다. 해당 부분을 원자료에서 확인하세요.');
   }
@@ -343,6 +343,12 @@ Object.assign(Kahperd.extraTypes, (() => {
   }
   function book(r,start,end) {
     publication(r,start,end,'출판도시','출판사');
+    const body=r.original.slice(start,end), pair=imprint(body);
+    const title=pair && body.slice(0,pair.index);
+    if(title && pair[1].trim() && pair[2].replace(/[.\s]/g,'') && !/[()[\].!?]|(?:판|ed\.)\s*$/i.test(title)){
+      const key=/^[가-힣]/.test(title)?'bold':/^[A-Za-z]/.test(title)&&!/[가-힣]/.test(title)?'italic':null;
+      if(key)r.bookTitle={field:'책 제목',label:key==='bold'?'굵게':'이탤릭',key,start,end:start+title.length};
+    }
     if(/\(Eds?\)\.?$/i.test(r.author)) check(r,0,start,'editor','편집자 약어의 마침표를 확인하세요.','제시된 규정과 예시의 (Eds.) 및 (Eds). 표기가 달라 원문을 유지했습니다.');
     check(r,start,end,'book-format','서식 확인 필요','국문 책 제목은 굵게, 영문은 이탤릭으로 표시하세요. 재판 이상이면 제목 뒤 판수도 원자료와 대조하세요.');
   }

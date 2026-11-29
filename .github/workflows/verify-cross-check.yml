@@ -27,7 +27,7 @@ jobs:
 
           site = 'https://163debug.github.io/kahperd-reference-checker/'
           revision = '?v=' + os.environ['GITHUB_SHA']
-          assets = ['index.html', 'app.js', 'cross-check.js', 'cross-check-ui.js', 'tests.js']
+          assets = ['index.html', 'app.js', 'cross-check.js', 'cross-check-ui.js', 'tests.js', 'suggestion-view.js', 'styles.css', 'rules/kahperd.js']
           for attempt in range(48):
               try:
                   if all(urlopen(site + f + revision, timeout=12).read() == Path(f).read_bytes() for f in assets):
@@ -82,6 +82,44 @@ jobs:
                   assert row['대응 참고문헌 일치'] == 1 and row['대응 참고문헌 누락'] == 1, result
                   assert row['미인용 참고문헌'] == int(scope == 'full'), result
               print(json.dumps(result, ensure_ascii=False))
+              command(root + '/goog/cdp/execute', {'cmd':'Browser.grantPermissions', 'params':{
+                  'origin':'https://163debug.github.io', 'permissions':['clipboardReadWrite','clipboardSanitizedWrite']}})
+              def script(js, args=[]):
+                  return command(root + '/execute/sync', {'script':js, 'args':args})
+              failures = script("return ValidationSuite.run().filter(t=>!t.pass).map(t=>t.name)")
+              assert not failures, failures
+              for language, tag, volume in [('ko','strong','32'), ('en','em','45')]:
+                  button = script("""
+                      $('refMode').click();
+                      setInput(ValidationSuite[arguments[0]].slice(0,-1));
+                      invalidate();
+                      $('inspect').click();
+                      const card=document.querySelector('.resultcard');
+                      const after=card.querySelector('.suggest');
+                      if (!card.textContent.includes('수정 전') || after.querySelector('ins')?.textContent!=='.' ||
+                          [...after.querySelectorAll(arguments[1])].at(-1)?.textContent!==arguments[2])
+                          throw Error('Unexpected suggestion or volume formatting');
+                      return [...card.querySelectorAll('button')].find(b=>b.textContent==='수정안 복사');
+                  """, [language, tag, volume])
+                  command(root + '/element/' + next(iter(button.values())) + '/click', {})
+                  for attempt in range(25):
+                      ok = command(root + '/execute/async', {'args':[language,tag,volume], 'script':"""
+                          const [lang,tag,volume,done]=arguments;
+                          (async()=>{
+                              const [item]=await navigator.clipboard.read();
+                              const plain=await (await item.getType('text/plain')).text();
+                              const html=await (await item.getType('text/html')).text();
+                              const body=new DOMParser().parseFromString(html,'text/html').body;
+                              return plain===ValidationSuite[lang] && body.textContent===plain &&
+                                  [...body.querySelectorAll(tag)].at(-1)?.textContent===volume &&
+                                  !body.querySelector('mark,ins,del,.proposal-change');
+                          })().then(done,()=>done(false));
+                      """})
+                      if ok:
+                          break
+                      time.sleep(0.2)
+                  assert ok, 'Public clipboard verification failed: ' + language
+              print('Public reference comparison and bilingual formatted clipboard checks passed.')
           finally:
               driver.terminate()
           PY

@@ -30,3 +30,5 @@ footer{margin-top:48px;border-top:1px solid var(--line)}footer .frame{min-height
 #results>.cross-toggle{display:block}
 .cross-notice{padding:9px 12px;border-left:3px solid #92712f;background:#fff9ea}
 @media(max-width:480px){.cross-overview{gap:5px}.cross-overview>div{padding:8px}.cross-overview strong{font-size:.9rem}}
+
+.resultcard .suggest,.proposal-notes{overflow-wrap:anywhere;white-space:pre-wrap}.proposal-change{border-radius:.15em;padding:0}.suggest ins,.suggest mark.proposal-change{background:#d9f2e8;color:#153e32;text-decoration:underline}.original del.proposal-change{background:#fde4df;color:#762f25}.proposal-notes{font-size:.9rem}

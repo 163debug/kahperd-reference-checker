@@ -129,10 +129,10 @@ $('sample').onclick=()=>{
   else dialog('예시로 바꿀까요?',el('p','현재 입력한 내용이 예시 문헌으로 바뀝니다.'),button('예시 불러오기',()=>{$('modal').close();inject();},'primary'));
 };
 function badge(status){return el('span',status,'pill '+(status===rule.ok?'good':status===rule.error?'bad':'warn'));}
-function originalText(r,styles) {
+function originalText(r,styles,proposal) {
   const p=el('div',undefined,'original');let at=0;
   const formatted=styles?.some(s=>s?.bold||s?.italic);
-  const segment=(a,b)=>formatted?RichInput.fragment({text:r.original,styles},a,b):r.original.slice(a,b);
+  const segment=(a,b)=>proposal?SuggestionView.render(proposal.before.slice(a,b),'before'):formatted?RichInput.fragment({text:r.original,styles},a,b):r.original.slice(a,b);
   const ranges=r.issues.filter(i=>i.end>i.start && (!passageMode() || i.level===rule.error)).slice().sort((a,b)=>a.start-b.start||Number(b.level===rule.error)-Number(a.level===rule.error));
   for(const i of ranges){
     const start=Math.max(at,i.start);if(i.end<=start)continue;
@@ -140,12 +140,12 @@ function originalText(r,styles) {
   }
   p.append(segment(at,r.original.length));return p;
 }
-function compare(r){
-  const before=el('div',undefined,'original'),after=el('div',undefined,'suggest');
-  let pos=0;
-  for(const e of r.edits){if(e.start<pos)continue;const common=r.original.slice(pos,e.start);before.append(common);after.append(common);before.append(el('del',r.original.slice(e.start,e.end)));after.append(el('ins',e.replacement));pos=e.end;}
-  before.append(r.original.slice(pos));after.append(r.original.slice(pos));
-  dialog('원문과 비교',el('b','수정 전'),before,el('b','수정 후'),after,...(r.suggested===r.original?[el('p','자동으로 변경한 부분이 없습니다.','muted')]:[]));
+async function copyProposal(proposal){
+  const status=await SuggestionView.write(proposal,navigator.clipboard,window.ClipboardItem);
+  if(status==='rich')return toast('서식 포함 수정안을 복사했습니다.');
+  if(status==='plain')return toast('일반 텍스트로 복사했습니다.');
+  const t=el('textarea',undefined,'manualcopy');t.value=proposal.text;t.readOnly=true;
+  dialog('자동 복사 실패',el('p','아래 일반 텍스트를 선택해 직접 복사하세요.'),t);t.focus();t.select();
 }
 function card(r,index) {
   const node=el('article',undefined,'resultcard'),head=el('div',undefined,'cardhead'),title=el('div',undefined,'buttons');
@@ -158,7 +158,9 @@ function card(r,index) {
     label.append(select);head.append(label);
   }
   const input=entries[index], merged=input.lastLine>input.firstLine;
-  node.append(head,el('h4',merged?'검사 원문 · 입력 '+input.firstLine+'–'+input.lastLine+'줄 결합':'원문'),originalText(r,input.styles));
+  const proposal=SuggestionView.model(r,input.styles);
+  const actionable=proposal.changes.length>0;
+  node.append(head,el('h4',(actionable?'수정 전':'원문')+(merged?' · 입력 '+input.firstLine+'–'+input.lastLine+'줄 결합':'')),originalText(r,input.styles,actionable?proposal:null));
   if(r.formatChecks?.length){
     node.append(el('h4','학술지 서식 검사'));
     for(const f of r.formatChecks){
@@ -180,9 +182,14 @@ function card(r,index) {
     }node.append(ul);
   }else node.append(el('p','검사한 표기에서 형식상 문제를 발견하지 못했습니다.','muted'),el('p',mode==='ref'?rule.rules[r.type]||rule.rules.type:rule.rules.citation,'loc'));
   const message=ReferenceInput.suggestionMessage(r,mode);
-  if(message){node.append(el('p',message,'muted'));return node;}
-  node.append(el('h4','수정 제안'),el('div',r.suggested,'suggest'));
-  const actions=el('div',undefined,'buttons');actions.append(button('수정안 복사',()=>copy(r.suggested)),button('원문과 비교',()=>compare(r)));node.append(actions);return node;
+  if(!actionable){node.append(el('p',message,'muted'));return node;}
+  const after=el('div',undefined,'suggest');
+  after.append(SuggestionView.render(proposal.after,'after'));
+  node.append(el('h4','수정 후 · 제안'),after,el('p','변경 내용 · '+proposal.changes.join(' / '),'proposal-notes'));
+  if(r.issues.some(i=>i.manual || i.level===rule.review))node.append(el('p','원자료 확인 및 직접 입력 안내도 함께 검토해 주세요.','muted'));
+  const actions=el('div',undefined,'buttons');
+  actions.append(button('수정안 복사',()=>copyProposal(proposal)));
+  node.append(actions);return node;
 }
 function sortPanel(){
   const box=el('div',undefined,'sortbox');

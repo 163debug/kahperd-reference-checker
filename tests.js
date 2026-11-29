@@ -677,3 +677,40 @@ if(typeof document!=='undefined'){
     return !out.textContent.includes('홍가람') && [...out.querySelectorAll('button')].every(b=>b.getAttribute('aria-expanded')==='false');
   });
 }
+
+if(typeof document!=='undefined'){
+  const {ko,en}=ValidationSuite;
+  function preview(text,type='journal',styles){
+    const record=Kahperd.reference(text,type,styles);
+    return SuggestionView.model(record,styles);
+  }
+  function box(m,side){
+    const node=document.createElement('div');
+    node.append(SuggestionView.render(side==='before'?m.before:m.after,side));
+    return node;
+  }
+  function check(name,input,fn){
+    ValidationSuite.cases.push({name:'개별 수정안 · '+name,input,expected:name,run(){
+      const pass=fn();return {pass,actual:pass?'일치':'불일치'};
+    }});
+  }
+  function edit(old,next){
+    return SuggestionView.model({original:old,suggested:next,edits:[{start:0,end:old.length,replacement:next}],issues:[]});
+  }
+  check('괄호 추가 위치','2024',()=>[...box(edit('2024','(2024)'),'after').querySelectorAll('ins')].map(n=>n.textContent).join('|')==='(|)');
+  check('불필요한 쉼표와 공백 삭제','김가람, (2024)',()=>box(edit('김가람, (2024)','김가람(2024)'),'before').querySelector('del').textContent===', ');
+  check('공백 추가만 강조','김가람,윤하늘',()=>box(edit('김가람,윤하늘','김가람, 윤하늘'),'after').querySelector('ins').textContent===' ');
+  const multi=ko.replace('(2016).','(2016)').replace('(2),','(2)').slice(0,-1);
+  check('여러 구두점 오류',multi,()=>{const b=box(preview(multi),'after');return b.textContent===ko && [...b.querySelectorAll('ins')].map(n=>n.textContent).join('')==='.,.';});
+  check('국문 학술지·권 강조',ko,()=>[...box(preview(ko)).querySelectorAll('strong')].map(n=>n.textContent).join('|')==='한국체육학회지|32');
+  check('영문 학술지·권 강조',en,()=>[...box(preview(en)).querySelectorAll('em')].map(n=>n.textContent).join('|')==='Consulting Psychology Journal: Practice and Research|45');
+  const style=(s,fn)=>s.split('').map((ch,i)=>({bold:fn(i),italic:false}));
+  check('호 번호 강조 해제',ko,()=>{const m=preview(ko,'journal',style(ko,i=>i===ko.indexOf('(2)')+1));return m.changes.includes('호 번호 강조 해제') && !box(m).innerHTML.includes('<strong>2</strong>');});
+  check('문자 변경 없이 서식만 제안',ko,()=>{const m=preview(ko,'journal',style(ko,()=>false));return m.text===ko && box(m,'after').querySelectorAll('mark').length===2 && !box(m,'after').querySelector('ins');});
+  check('정상 서식 유지',ko,()=>{const from=ko.indexOf('한국체육학회지'),vol=ko.indexOf('32(');return !preview(ko,'journal',style(ko,i=>i>=from && i<from+7 || i>=vol && i<vol+2)).changes.length;});
+  check('원본 서식 미상 안내',ko,()=>preview(ko).changes.some(c=>c.includes('원본 서식')) && !box(preview(ko),'before').querySelector('mark'));
+  check('누락된 서지정보 보존','가상 책',()=>{const t='홍가람(2024). 가상 책. 서울: .';const m=preview(t,'book');return m.text===t && !box(m).querySelector('strong');});
+  check('단행본 제목만 서식 적용',Kahperd.examples.book[0],()=>box(preview(Kahperd.examples.book[0],'book')).querySelector('strong')?.textContent==='체육 연구방법');
+  check('복사 HTML은 순수 서식과 원문만 포함',multi,()=>{const m=preview(multi);const b=box(m);return b.textContent===m.text && [...b.querySelectorAll('*')].every(n=>n.tagName==='STRONG' && !n.attributes.length);});
+  check('입력 태그를 문자로 유지','<img>',()=>{const m=edit('<img>','<img>.');const b=box(m);return b.textContent==='<img>.' && !b.querySelector('img');});
+}
