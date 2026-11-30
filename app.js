@@ -141,8 +141,10 @@ function originalText(r,styles,proposal) {
   }
   p.append(segment(at,r.original.length));return p;
 }
-async function copyProposal(proposal){
+async function copyProposal(proposal,isCurrent=()=>true){
+  if(!isCurrent())return;
   const status=await SuggestionView.write(proposal,navigator.clipboard,window.ClipboardItem);
+  if(!isCurrent())return;
   if(status==='rich')return toast('서식 포함 수정안을 복사했습니다.');
   if(status==='plain')return toast('일반 텍스트로 복사했습니다.');
   const t=el('textarea',undefined,'manualcopy');t.value=proposal.text;t.readOnly=true;
@@ -198,8 +200,34 @@ function sortPanel(){
   if(sorting.unknown.length)box.append(el('p','확인 필요 · '+sorting.unknown.map(i=>i+1).join(', ')+'번은 저자 표기를 분류하기 어려워 원래 위치에 두었습니다.','muted'));
   if(sorting.changed){
     const d=el('details'),l=el('ol');sorting.order.forEach(i=>l.append(el('li','원문 '+(i+1)+' · '+records[i].suggested)));d.append(el('summary','제안 순서 보기'),l);box.append(d);
-    const check=el('input');check.id='sortedCopy';check.type='checkbox';const label=el('label');label.append(check,' 전체 수정안 복사에 제안 순서 적용');d.append(label);
   }return box;
+}
+function bulkPanel(){
+  const box=el('section',undefined,'sortbox bulk-panel');
+  const check=el('input');check.id='sortedCopy';check.type='checkbox';
+  const label=el('label');label.append(check,' 학회 규정에 따른 제안 정렬 적용');
+  const stats=el('p',undefined,'bulk-stats'),notice=el('p',undefined,'muted');
+  const details=el('details'),preview=el('div',undefined,'bulk-preview');
+  preview.id='bulkPreview';details.append(el('summary','전체 수정안 미리보기'),preview);
+  const activeRecords=records,activeRule=rule;
+  const isCurrent=()=>box.isConnected && !$('results').hidden && mode==='ref' && records===activeRecords && rule===activeRule;
+  let proposal;
+  function update(){
+    if(!isCurrent())return;
+    proposal=SuggestionView.list(records,entries,rule,sorting,check.checked);
+    stats.textContent='전체 문헌 '+proposal.rows.length+'건 · 자동 수정 반영 '+proposal.changed+'건 · 추가 확인 필요 '+proposal.pending+'건';
+    notice.hidden=!proposal.pending;
+    notice.textContent='확인이 필요한 문헌이 포함되어 있습니다. 복사 후 해당 항목을 원자료와 대조해 주세요.';
+    preview.replaceChildren(SuggestionView.content(proposal));
+  }
+  check.onchange=update;
+  const actions=el('div',undefined,'buttons');
+  actions.append(button('전체 수정안 서식 포함 복사',()=>{if(isCurrent())copyProposal(proposal,isCurrent);},'primary'),button('다시 검사하기',()=>inspect()));
+  actions.firstChild.id='bulkCopy';
+  box.append(el('h3','전체 참고문헌 수정안'),stats,
+    el('p','문자 또는 서식 제안이 적용된 문헌과 원자료·유형·서식 확인이 남은 문헌은 각각 집계하며 겹칠 수 있습니다. 유형 미확정·파싱 실패 항목은 검사 원문 그대로 포함합니다.','muted'),
+    label,notice,details,actions);
+  return {box,update};
 }
 function render(){
   const history=passageMode()?CitationInput.history(entries,$('citationScope').value==='complete'):null;
@@ -227,8 +255,11 @@ function render(){
     const details=el('details');details.open=records.some(r=>r.status===rule.error);
     details.append(el('summary','입력 본문 · 수정 필요 인용 위치'),preview);out.append(details);
   }
-  if(mode==='ref'&&records.length>1){sorting=rule.sortReferences(records);out.append(sortPanel());}
+  if(mode==='ref'){sorting=rule.sortReferences(records);if(records.length>1)out.append(sortPanel());}
   for(let i=0;i<records.length;i++)out.append(card(records[i],i));
+  if(mode==='ref'){
+    const panel=bulkPanel();out.append(panel.box);panel.update();return;
+  }
   const actions=el('div',undefined,'buttons');
   const copyResults=()=>{
     if(passageMode()){

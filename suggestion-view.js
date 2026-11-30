@@ -87,15 +87,45 @@ const SuggestionView = (() => {
     }
     return root;
   }
+  function list(records,entries,rule,sorting,sorted=false) {
+    const order=sorted && sorting?sorting.order:records.map((_,i)=>i);
+    const rows=order.map(index=>{
+      const r=records[index],styles=entries[index].styles;
+      const preserve=r.type==='auto' || r.issues.some(i=>['year-unknown','header'].includes(i.id));
+      const proposal=model(preserve?{...r,edits:[],suggested:r.original,formatChecks:[],bookTitle:null,issues:[]}:r,styles);
+      // Count only edits actually applied by the existing suggestion generator.
+      let cursor=0;
+      const applied=r.edits.filter(e=>{
+        if(preserve || e.start<cursor)return false;
+        cursor=e.end;
+        return r.original.slice(e.start,e.end)!==e.replacement;
+      });
+      const pending=preserve || r.issues.some(i=>i.level===rule.review || i.manual ||
+        i.level===rule.error && !applied.some(e=>e.start===i.start && e.end===i.end) &&
+        !['journal-style-missing','style','issue-emphasis'].includes(i.id));
+      return {...proposal,index,changed:proposal.changes.length>0,pending};
+    });
+    return {rows,text:rows.map(r=>r.text).join('\n'),changed:rows.filter(r=>r.changed).length,pending:rows.filter(r=>r.pending).length};
+  }
+  function content(m){
+    if(!m.rows)return render(m.after);
+    const fragment=document.createDocumentFragment();
+    for(const row of m.rows){
+      const paragraph=document.createElement('p');
+      paragraph.append(render(row.after));
+      fragment.append(paragraph);
+    }
+    return fragment;
+  }
   async function write(m,clipboard,Item) {
     try {
       const box=document.createElement('div');
-      box.append(render(m.after));
+      box.append(content(m));
       await clipboard.write([new Item({'text/plain':new Blob([m.text],{type:'text/plain'}),'text/html':new Blob([box.innerHTML],{type:'text/html'})})]);
       return 'rich';
     } catch {
       try {await clipboard.writeText(m.text);return 'plain';} catch {return 'manual';}
     }
   }
-  return {model,render,write};
+  return {model,render,list,content,write};
 })();
