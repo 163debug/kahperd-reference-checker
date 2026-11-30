@@ -274,12 +274,13 @@ function route(){
   if(key==='guide')guidePage();if(key==='tests')testPage();window.scrollTo(0,0);
 }
 $('society').onchange=()=>{
+  const hadResults=!$('results').hidden && $('results').childElementCount>0;
   rule=societies[$('society').value];
   $('type').replaceChildren();selectTypes($('type'));
   const count=$('count');count.querySelector('[value="7"]')?.remove();
   count.querySelector('[value="6"]').textContent=rule===Kssm?'6인':'6인 이상';
   if(rule===Kssm)count.add(new Option('7인 이상','7'));count.value='';
   $('occurrence').value='';$('results').replaceChildren();invalidate();
-  citationHints();sampleCard();route();toast(rule.name+' 기준으로 다시 검사해 주세요.');
+  citationHints();sampleCard();route();toast(hadResults?rule.name+' 기준으로 다시 검사해 주세요.':'');
 };
 window.addEventListener('hashchange',route);sampleCard();route();updateCount();

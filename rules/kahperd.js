@@ -89,9 +89,10 @@ const Kahperd = (() => {
       }
       note(r,'year-brackets',error,'year',pos,pos+token.length,'출판연도의 괄호가 빠졌습니다.','입력된 연도를 한 쌍의 괄호로 감싸세요.','('+token.replace(/[()]/g,'')+')');
     }
-    const end=pos+token.length, after=s.slice(end), punctuation=/^\s*([.,:;])\s*/.exec(after);
+    const end=pos+token.length, after=s.slice(end), punctuation=/^\s*(\.{3,}|[.,:;]+)\s*/.exec(after);
     const body=end+(punctuation?.[0].length??after.match(/^\s*/)[0].length);
-    separator(r,'year-stop','year',end,body,body<s.length?'. ':'.','출판연도 뒤의 마침표와 공백을 확인하세요.','연도 괄호 뒤에 마침표를 붙이고 제목 앞에서 한 칸 띕니다.');
+    if(punctuation?.[1].startsWith('...'))note(r,'year-ellipsis',review,'year',end,body,'연도 뒤 구두점과 제목의 말줄임표 경계를 확인하세요.',sourcePrompt);
+    else separator(r,'year-stop','year',end,body,body<s.length?'. ':'.','출판연도 뒤의 마침표와 공백을 확인하세요.','연도 괄호 뒤에 마침표를 붙이고 제목 앞에서 한 칸 띕니다.');
     return {body,yearStart:pos,date:useBroken?token:m[0],month:useBroken?'':m[2]||''};
   }
   function doiPart(r) {
@@ -114,7 +115,7 @@ const Kahperd = (() => {
     if(/[가-힣]/.test(a)) {
       const names=a.replace(/\s*[,，]$/,'');
       if(inputParser.personalList(names)){
-        const gaps=/\s*[,，.;·]\s*/g;
+        const gaps=/\s*(?:[,，]+|[.;·])\s*/g;
         for(const gap of names.matchAll(gaps))
           separator(r,'ko-author-comma','author',pos+gap.index,pos+gap.index+gap[0].length,', ','국문 저자 사이의 구분기호와 공백을 확인하세요.','앞 저자명에 쉼표를 붙이고 다음 저자까지 한 칸 띕니다.');
         if(names!==a){
@@ -167,7 +168,7 @@ const Kahperd = (() => {
     else if(unavailable)note(r,'journal-format',review,ref,start,end,'서식 확인 필요 · '+field,'서식 정보가 전달되지 않아 굵게/이탤릭은 확인할 수 없습니다. 해당 부분을 원자료에서 확인하세요.');
   }
   // Match numeric fields from the right so commas in prose and DOI suffixes stay intact.
-  const journalTail=/(\s*[,;]\s*|\s+|(?<=학회지|학술지))(\d+)(?:\s*\((\d+)\))?(\s*[,;]\s*|\s+|(?<=\)))(\d+)(\s*[-–—~]\s*)(\d+)(\s*[.,;]?)$/d;
+  const journalTail=/(\s*[,;]\s*|\s+|(?<=학회지|학술지))(\d+)(?:\s*((?:\(\d+\))+|\(\(\d+\)\)))?(\s*[,;]\s*|\s+|(?<=\)))(\d+)(\s*[-–—~]\s*)(\d+)(\s*(?:\.\.|[.,;])?)$/d;
   function journalTitleCase(r,start,title) {
     if(!/^[“‘"'(\[]*[A-Za-z]/.test(title))return;
     for(const match of title.matchAll(/(^|[\s:])([“‘"'(\[]*)([A-Za-z][A-Za-z’'-]*)/g)){
@@ -196,6 +197,14 @@ const Kahperd = (() => {
       const [from,to]=numeric.indices[group];
       separator(r,id,ref,start+from,start+to,value,message,advice);
     };
+    if(numeric?.[3]){
+      const problem=inputParser.issueField(numeric[3]);
+      if(problem){
+        const [a,b]=numeric.indices[3];
+        if(!problem.replacement)note(r,'issue-value',review,'volume',start+a,start+b,'서로 다른 호 번호 중 실제 값을 확인하세요.',sourcePrompt);
+        note(r,'issue-shape',error,'volume',start+a,start+b,problem.message,problem.replacement?'호 번호는 괄호 한 쌍에 한 번 적습니다.':'실제 호 번호를 원자료에서 확인해 직접 입력하세요.',problem.replacement);
+      }
+    }
     if(numeric){
       if(!emptyJournal)field('journal-comma','journal',1,', ','학술지명 뒤의 쉼표 또는 공백을 확인하세요.','학술지명에 쉼표를 붙이고 권 번호 앞에서 한 칸 띕니다.');
       field('volume-comma','volume',4,', ','권·호 뒤의 쉼표 또는 공백을 확인하세요.','페이지 앞에 쉼표와 한 칸의 공백을 씁니다.');
@@ -248,7 +257,7 @@ const Kahperd = (() => {
     journalStyle(r,styles,'학술지명',nameStart,nameStart+journalName.length,key,'journal');
     journalStyle(r,styles,'권 번호',volStart,volStart+numeric[2].length,key,'volume');
     if(numeric[3]){
-      const issueStart=start+numeric.indices[3][0], issueEnd=start+numeric.indices[3][1];
+      const issueStart=start+numeric.indices[3][0]+numeric[3].indexOf(numeric[3].match(/\d+/)[0]), issueEnd=issueStart+numeric[3].match(/\d+/)[0].length;
       if(styles?.slice(issueStart,issueEnd).some(s=>s?.bold===true||s?.italic===true)){
         note(r,'issue-emphasis',error,'volume',issueStart,issueEnd,'호 번호에 강조 서식이 있습니다.','원고에서 호 번호의 굵게·이탤릭 서식을 해제하세요.');
       }
@@ -256,6 +265,7 @@ const Kahperd = (() => {
   }
   function guess(body,date) {
     if(/학위논문|dissertation|master['’]s thesis/i.test(body)) return 'thesis';
+    if(inputParser.proceedings(body))return 'conference';
     if(journalTail.exec(body)?.[3] || /,\s*\d+\s*\(\d+\)\s*,\s*\d+/.test(body) ||
        /[.!?]\s+[^,.]+,\s*\d+,\s*\d+\s*[-–—]\s*\d+\.?\s*$/.test(body)) return 'journal';
     if(/세미나|심포지엄|학술대회|poster session|presented at|symposium|proceedings/i.test(body)) return 'conference';
@@ -271,6 +281,10 @@ const Kahperd = (() => {
     const r=record(original), d=datePart(r);
     const end=doiPart(r), start=d?.body??0, body=original.slice(start,end);
     r.type=selected==='auto'?guess(body,d):selected;
+    if(d && r.type!=='journal'){
+      const offset=original.indexOf(r.author);
+      for(const gap of inputParser.authorGaps(r.author))separator(r,'ko-author-comma','author',offset+gap.index,offset+gap.index+gap[0].length,', ','국문 저자 사이 구분기호를 확인하세요.','쉼표와 공백으로 구분하세요.');
+    }
     if(r.type==='journal' && d) journal(r,start,end,styles,d.yearStart);
     else if(extraTypes[r.type] && d) extraTypes[r.type](r,start,end,d);
     else if(r.type==='auto') note(r,'type-unknown',review,'parsing',0,original.length,'문헌 유형을 확정하기 어렵습니다.','이 항목의 문헌 유형을 선택해 다시 검사하세요.');

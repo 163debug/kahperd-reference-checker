@@ -10,9 +10,9 @@ const Kssm=(()=>{
   const article=n=>name+' 논문투고 규정 제'+n+'항';
   const rules=Object.fromEntries(Object.keys(types).map((key,i)=>[key,article(20)+(i?' '+i+') '+types[key]:'')]));
   Object.assign(rules,{type:article(20),citation:article('21~29'),order:article(20)+' 참고문헌 배열'});
-  const header=/^\s*(.*?)\s*\((\d{4}[a-z]?(?:(?:\s*,|\s*\.)\s*[^()]*)?|n\.\s*d\.|in press|인쇄중)\)([.\s]*)/i;
+  const header=/^\s*(.*?)\s*\((\d{4}[a-z]?(?:(?:\s*,|\s*\.)\s*[^()]*)?|n\.\s*d\.|in press|인쇄중)\)([ \t]*[.,;:]*\s*)/i;
   const person=/[\p{Script=Latin}’'-]+(?: [\p{Script=Latin}’'-]+)*,\s*(?:\p{Lu}\.\s*)+/gu;
-  const journalTail=/([,;]\s*|\s+)(\d+)(?:\((\d+)\))?([,;]\s*|\s+)(\d+(?:\s*[-–]\s*\d+)?)([.]?)$/d;
+  const journalTail=/([,;]\s*|\s+)(\d+)((?:\(\d+\))+|\(\(\d+\)\))?([,;]\s*|\s+)(\d+(?:\s*[-–]\s*\d+)?)(\.{0,2})$/d;
   const bookEnd=/[.!?]\s+([^.!?:/]*):\s*([^:/]*)$/;
   const degree=/미간행\s*(?:석사|박사)학위논문|(?:석사|박사)학위논문|(?:unpublished\s+)?(?:doctoral dissertation|master['’]s thesis)/i;
   const press=/^(?:in press|인쇄중)$/i;
@@ -28,6 +28,7 @@ const Kssm=(()=>{
     if(status!==ok)issue(r,'style',status,rules[r.type],start,end,field+' · '+label,status===error?'수정안의 서식을 확인하세요.':'서식 정보가 전달되지 않은 부분은 원고에서 확인하세요.');
   }
   function classify(body,date){
+    if(input.proceedings(body))return 'auto';
     if(degree.test(body))return 'thesis';
     if(/\bRetrieved\b|https?:\/\/|검색일?|인출일?|\[Electronic version\]/i.test(body))return 'web';
     if(/\bp{1,2}\.\s*[A-Z]?\d/i.test(body))return 'news';
@@ -51,19 +52,26 @@ const Kssm=(()=>{
       return finish(r);
     }
     if(!r.author)missing('저자 또는 저자 자리에 오는 제목');
-    if(!h[3].includes('.'))issue(r,'year-stop',error,ref,at-h[3].length,at,'날짜 뒤 마침표를 확인하세요.','마침표와 공백으로 구분합니다.','. ');
+    const stampEnd=at-h[3].length;
+    if(h[3].trim().includes('...'))warn('year-ellipsis','날짜 뒤 구두점과 제목의 말줄임표 경계를 확인하세요.',stampEnd,at);
+    else if(h[3].trim()!=='.')issue(r,'year-stop',error,ref,stampEnd,at,'날짜 뒤 마침표를 한 번만 쓰세요.','날짜와 제목을 마침표로 구분합니다.',body?'. ':'.');
+    const authorOffset=original.indexOf(r.author);
+    for(const gap of input.authorGaps(r.author))issue(r,'author-separator',error,ref,authorOffset+gap.index,authorOffset+gap.index+gap[0].length,'국문 저자 사이 구분기호를 확인하세요.','쉼표와 공백으로 구분하세요.',', ');
+    if(r.type==='auto' && input.proceedings(core)){
+      warn('proceedings','학술대회 자료집의 문헌 유형을 확인하세요. 제20항에는 자료집 독립 작성 기준이 없습니다.');return finish(r);
+    }
     if(r.type==='auto'){warn('type','문헌 유형을 먼저 확인해 주세요.');return finish(r);}
     const korean=/^[가-힣]/.test(r.author);
     const short=/(?:\s등|et al\.)$/i.test(r.author);
     const authorCore=r.author.replace(/[, ]*(?:\s등|et al\.)$/i,'').trim();
-    const koList=authorCore.split(/\s*(?:,|&)\s*/);
+    const koList=input.personalList(authorCore)?authorCore.split(/\s*(?:[,，]+|[.;·])\s*/):authorCore.split(/\s*(?:,|&)\s*/);
     const latin=[...authorCore.matchAll(person)];
     const residue=authorCore.replace(person,'').replace(/[,\s&]/g,'');
     r.names=koList.every(n=>/^[가-힣]{2,4}$/.test(n))?koList:latin.length&&!residue?latin.map(m=>m[0].trim()):null;
     if(r.type==='journal'){
       const offset=original.indexOf(r.author);
       if(korean && r.names){
-        for(const m of r.author.matchAll(/\s*&\s*|,\s*/g))if(m[0]!==', ')issue(r,'author-separator',error,ref,offset+m.index,offset+m.index+m[0].length,'국문 저자 구분기호','쉼표와 공백으로 구분하세요.',', ');
+        for(const m of r.author.matchAll(input.personalList(r.author)?/\s*&\s*/g:/\s*&\s*|,\s*/g))if(m[0]!==', ')issue(r,'author-separator',error,ref,offset+m.index,offset+m.index+m[0].length,'국문 저자 구분기호','쉼표와 공백으로 구분하세요.',', ');
       }else if(latin.length>1 && r.names && !short){
         const last=latin.at(-1),prev=latin.at(-2),a=prev.index+prev[0].trimEnd().length;
         if(authorCore.slice(a,last.index)!==', & ')issue(r,'last-author',error,ref,offset+a,offset+last.index,'마지막 영문 저자 앞 쉼표와 &','쉼표와 &로 연결하세요.',', & ');
@@ -83,7 +91,8 @@ const Kssm=(()=>{
         if(tail){
           style(r,styles,'권 번호',at+tail.indices[2][0],at+tail.indices[2][1],key);
           if(tail[3]){
-            const [a,b]=tail.indices[3];if(styles?.slice(at+a,at+b).some(s=>s?.bold||s?.italic))issue(r,'issue-emphasis',error,ref,at+a,at+b,'호 번호 강조 해제','수정안의 일반체 호 번호를 확인하세요.');
+            const [a]=tail.indices[3],digits=tail[3].match(/\d+/)[0],first=a+tail[3].indexOf(digits),b=first+digits.length;
+            if(styles?.slice(at+first,at+b).some(s=>s?.bold||s?.italic))issue(r,'issue-emphasis',error,ref,at+first,at+b,'호 번호 강조 해제','수정안의 일반체 호 번호를 확인하세요.');
           }
         }
       }
@@ -94,6 +103,13 @@ const Kssm=(()=>{
       }
       if(tail){
         for(const n of [1,4])if(tail[n]!==', ')issue(r,'separator',error,ref,at+tail.indices[n][0],at+tail.indices[n][1],'학술지·권호·페이지 구분','쉼표와 공백으로 구분합니다.',', ');
+        if(tail[3]){
+          const problem=input.issueField(tail[3]);
+          if(problem){const [a,b]=tail.indices[3];
+            if(!problem.replacement)warn('issue-value','서로 다른 호 번호 중 실제 값을 원자료에서 확인하세요.',at+a,at+b);
+            issue(r,'issue-shape',error,ref,at+a,at+b,problem.message,problem.replacement?'호 번호는 괄호 한 쌍에 한 번 적습니다.':'실제 호 번호를 원자료에서 확인해 직접 입력하세요.',problem.replacement);}
+        }
+        if(tail[6]==='..')issue(r,'stop',error,ref,at+core.length-2,at+core.length,'페이지 뒤 마침표가 중복되었습니다.','마침표 한 개만 씁니다.','.');
         if(!tail[6])issue(r,'stop',error,ref,at+core.length,at+core.length,'페이지 뒤 마침표 누락','마침표를 추가하세요.','.');
       }
     }else if(r.type==='book'||r.type==='thesis'){

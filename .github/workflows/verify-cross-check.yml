@@ -160,6 +160,26 @@ jobs:
                   $('crossRefs').value=Kssm.examples.journal[0]; $('crossInspect').click();
                   return $('results').querySelector('.cross-overview').textContent.includes('정상 일치1건')
               """)
+              assert script("return verifyPunctuationForm()")
+              button = script("return [...document.querySelectorAll('.resultcard button')].find(b=>b.textContent==='수정안 복사')")
+              command(root + '/element/' + next(iter(button.values())) + '/click', {})
+              for attempt in range(25):
+                  copied = command(root + '/execute/async', {'args':[], 'script':"""
+                      const done=arguments[0];
+                      (async()=>{
+                          const [item]=await navigator.clipboard.read();
+                          const plain=await (await item.getType('text/plain')).text();
+                          const html=await (await item.getType('text/html')).text();
+                          const body=new DOMParser().parseFromString(html,'text/html').body;
+                          return plain===reportedReferences[2].replace('(1)(1)','(1)') &&
+                              body.textContent===plain && [...body.querySelectorAll('em')].at(-1)?.textContent==='23' &&
+                              !body.querySelector('ins,del,mark');
+                      })().then(done,()=>done(false));
+                  """})
+                  if copied:
+                      break
+                  time.sleep(.2)
+              assert copied, 'Corrected issue number clipboard mismatch'
               print('KSSM comparison, society switching, bilingual rich clipboard and cross-check passed.')
               print('Public reference comparison and bilingual formatted clipboard checks passed.')
           finally:

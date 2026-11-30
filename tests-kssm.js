@@ -73,3 +73,65 @@
   test('시리즈 번호',en,[1,0],()=>order([en.replace('A fictional survey','Sample part 12'),en.replace('A fictional survey','Sample part 2')]));
   test('서로 다른 제목의 같은 연도',ko,true,()=>{const rs=[k.reference(ko),k.reference(ko.replace('경험','동기'))];k.checkList(rs);return rs.every(r=>issue(r,'list-suffix') && r.suggested===r.original);});
 })();
+
+const reportedReferences=[
+  "최준규. 김필수, 최준서(2022). 친환경 가치관이 프로스포츠 그린마케팅과 관람만족에 미치는 영향: MZ세대 소비자를 중심으로. 한국스포츠산업경영학회지, 27(6), 94–107.",
+  "최효정, 윤순진(2025).. 국내 마라톤 대회 참가자들의 친환경 행동 의도 -계획된 행동 이론과 규범 활성화 모형의 적용. 한국환경사회학회 학술대회 자료집, 2025(11), 157-160.",
+  "Cury, R., Kennelly, M., & Howes, M. (2023). Environmental sustainability in sport: A systematic literature review. European Sport Management Quarterly, 23(1)(1), 13–37."
+];
+{
+  const [author,meeting,issue]=reportedReferences;
+  for(const rule of [Kahperd,Kssm]){
+    function check(name,input,expected,verify){
+      ValidationSuite.cases.push({name:rule.name+' · '+name,input,expected,run(){
+        const r=rule.reference(input);
+        return {pass:r.suggested===expected && verify(r),actual:r.status+' · '+r.suggested};
+      }});
+    }
+    const error=r=>r.status===rule.error;
+    for(const sep of ['. ', ',, ', '; ', ',', ',  '])
+      check('국문 저자 구분 '+JSON.stringify(sep),author.replace('. ',sep),author.replace('. ',', '),r=>error(r)&&!r.issues.some(i=>i.id==='year-unknown'));
+    for(const sep of ['.. ', ', ', ' '])
+      check('자료집 연도 구분 '+JSON.stringify(sep),meeting.replace('.. ',sep),meeting.replace('.. ','. '),r=>error(r)&&(rule===Kssm?r.type==='auto'&&r.issues.some(i=>i.level===rule.review):r.type==='conference'));
+    const valid=issue.replace('(1)(1)','(1)');
+    for(const bad of ['(1)(1)','((1))','(1)(2)']){
+      const input=valid.replace('(1)',bad),different=bad==='(1)(2)';
+      check('권·호 '+bad,input,different?input:valid,r=>error(r)&&r.issues.some(i=>i.id==='issue-shape')&&(!different||r.issues.some(i=>i.id==='issue-value'&&i.level===rule.review)));
+    }
+    check('페이지 끝 중복 마침표',valid+'.',valid,error);
+    check('정상 이니셜과 권·호',valid,valid,r=>!error(r));
+    const ellipsis=valid.replace('Environmental sustainability','Environmental ... sustainability');
+    check('제목의 말줄임표',ellipsis,ellipsis,r=>!error(r));
+    for(const suffix of [' doi: 10.1234/abc..',' doi: 10.1234/23(1)(2)',' https://example.org/path..']){
+      const input=valid+suffix;check('식별자·주소 보존 '+suffix,input,input,r=>!r.issues.some(i=>i.id==='issue-shape'));
+    }
+    check('유형 미확정·저자 오류','최준규. 김필수(2022). 불명 자료.','최준규, 김필수(2022). 불명 자료.',r=>error(r)&&r.type==='auto');
+    check('제목 안 학술대회 자료집',valid.replace('Environmental sustainability','학술대회 자료집 분석'),valid.replace('Environmental sustainability','학술대회 자료집 분석'),r=>r.type==='journal');
+    check('중복 호 삭제 비교 및 복사',issue,valid,r=>{
+      const model=SuggestionView.model(r),box=document.createElement('div');box.append(SuggestionView.render(model.after));
+      return model.before.filter(c=>c.diff).map(c=>c.ch).join('')==='(1)' && box.textContent===valid && !!box.querySelector('em') && !box.querySelector('del,ins,mark');
+    });
+  }
+}
+
+// Run in a dedicated browser session; this scenario uses the live form and selection.
+function verifyPunctuationForm(){return (()=>{
+ const assert=(cond,msg)=>{if(!cond)throw Error(msg)};
+ const sw=id=>{$('society').value=id;$('society').onchange()};
+ $('refMode').click();setInput('');invalidate();sw('kssm');assert(!$('toast').textContent,'empty');
+ editor.replaceChildren();const strong=document.createElement('strong');strong.textContent='최준규';editor.append(strong,reportedReferences[0].slice(3));invalidate();
+ sw('kahperd');assert(!$('toast').textContent && editor.contains(strong),'input without results');sw('kssm');assert(!$('toast').textContent,'repeat');
+ for(const id of ['kssm','kahperd']){
+   if($('society').value!==id)sw(id);
+   for(const [i,s] of reportedReferences.entries()){
+     if(i!==0 || editor.textContent!==s){setInput(s);invalidate()}
+     inspect();const c=$('results').querySelector('.resultcard');
+     assert(records[0].status===rule.error && c.querySelector('.suggest') && c.querySelector('.suggest').textContent===[s.replace('최준규.','최준규,'),s.replace('(2025)..','(2025).'),s.replace('(1)(1)','(1)')][i],id+' case '+i);
+     if(id==='kssm' && i===0){
+       sw('kahperd');assert(editor.contains(strong) && $('results').hidden && !$('results').childElementCount && $('toast').textContent.includes('다시 검사'),'reset');
+       sw('kssm');assert(!$('toast').textContent && editor.contains(strong),'stale notification');
+     }
+   }
+ }
+ return true
+})();}

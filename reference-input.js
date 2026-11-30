@@ -14,8 +14,23 @@ const ReferenceInput = (() => {
   }
   function personalList(text){
     if(/^[가-힣]{2,6}(?:\s*,\s*[가-힣]{2,6})*$/.test(text))return true;
-    const names=text.split(/\s*[,，.;·]\s*/);
+    if(/\.{3}|…/.test(text))return false;
+    const names=text.split(/\s*(?:[,，]+|[.;·])\s*/);
     return names.length>1 && names.every(looksPersonal);
+  }
+  function authorGaps(text){
+    if(!personalList(text))return [];
+    return [...text.matchAll(/\s*(?:[,，]+|[.;·])\s*/g)].filter(m=>m[0]!==', ');
+  }
+  // Called only on the issue field of an anchored volume/issue/pages match.
+  function issueField(raw){
+    const numbers=raw.match(/\d+/g);
+    const message=numbers.length>1?'호 번호가 여러 번 기재되었습니다.':'호 번호의 괄호가 중복되었습니다.';
+    if(raw==='('+numbers[0]+')')return null;
+    return {message,replacement:numbers.every(n=>n===numbers[0])?'('+numbers[0]+')':undefined};
+  }
+  function proceedings(body){
+    return /[.!?]\s+[^.!?\n]*(?:학술대회\s*(?:논문집|자료집)|학술대회\s*발표집)[^.!?\n,]*,\s*\d/.test(body);
   }
   function koreanDateHeader(prefix,afterDate){
     const names=prefix.trim().replace(/\s*[,，]$/,'');
@@ -111,6 +126,6 @@ const ReferenceInput = (() => {
     if(record.issues.some(i=>i.manual))return '누락된 값은 원자료에서 확인해 직접 입력하세요.';
     return record.issues.length?'자동으로 수정할 항목이 없습니다. 위의 확인 사항을 검토해 주세요.':'자동으로 수정할 항목이 없습니다.';
   }
-  return {entries,suggestionMessage,personalList,koreanDateHeader};
+  return {entries,suggestionMessage,personalList,koreanDateHeader,authorGaps,issueField,proceedings};
 })();
 if(typeof module!=='undefined')module.exports=ReferenceInput;
