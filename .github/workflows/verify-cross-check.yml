@@ -33,7 +33,7 @@ jobs:
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
               site = 'http://127.0.0.1:8080/'
           revision = '?v=' + os.environ['GITHUB_SHA']
-          assets = ['index.html', 'app.js', 'cross-check.js', 'cross-check-ui.js', 'tests.js', 'suggestion-view.js', 'styles.css', 'rules/kahperd.js', 'rules/kssm.js', 'tests-kssm.js', 'tests-bulk.js', 'reference-input.js']
+          assets = ['index.html', 'app.js', 'cross-check.js', 'cross-check-ui.js', 'tests.js', 'suggestion-view.js', 'styles.css', 'rules/kahperd.js', 'rules/kssm.js', 'tests-kssm.js', 'tests-bulk.js', 'tests-diagnostics.js', 'reference-input.js']
           for attempt in range(48):
               try:
                   if all(urlopen(site + f + revision, timeout=12).read() == Path(f).read_bytes() for f in assets):
@@ -250,6 +250,35 @@ jobs:
                   })().then(done,()=>done(false));
               """})
               assert fallback, 'bulk clipboard fallback failed'
+              for width, society in [(1280,'kahperd'),(390,'kssm')]:
+                  command(root+'/goog/cdp/execute', {'cmd':'Emulation.setDeviceMetricsOverride','params':{
+                      'width':width,'height':850,'deviceScaleFactor':1,'mobile':width<500}})
+                  script("""
+                      $('crossMode').click();$('society').value=arguments[0];$('society').onchange();
+                      if (!$('results').hidden || $('results').querySelector('mark')) throw Error('Stale society result');
+                      $('crossBody').value='최효정, 윤순진(2026)은 보고했다. (최효정, 윤순진, 2026)';
+                      $('crossRefs').value='최효정, 윤순진(2025). 가상 사례. 가상연구, 1(2), 1-8.';
+                      $('crossScope').value='full';$('crossInspect').click();
+                      const d=$('results').querySelector('article');
+                      if (!d.textContent.includes('출판연도 불일치 의심') ||
+                          !$('results').querySelector('.cross-overview').textContent.includes('확인 필요1건'))
+                          throw Error('Unlinked year diagnostic');
+                      const b=d.querySelector('button');b.focus();
+                      if (b.getAttribute('aria-expanded')!=='false') throw Error('Details were initially open');
+                  """, [society])
+                  command(root+'/actions', {'actions':[{'type':'key','id':'detail','actions':[
+                      {'type':'keyDown','value':'\ue007'},{'type':'keyUp','value':'\ue007'}]}]})
+                  assert script("""
+                      const card=$('results').querySelector('article');
+                      const b=card.querySelector('button');
+                      const full=[...card.querySelectorAll('button')].find(b=>b.textContent.includes('원문 보기'));
+                      if (!full || b.getAttribute('aria-expanded')!=='true') return false;
+                      full.click();
+                      return [...card.querySelectorAll('mark')].map(m=>m.textContent).join('/')==='2026/2025' &&
+                          card.innerText.includes('목록 1번') && card.innerText.includes('위치 2곳') &&
+                          document.documentElement.scrollWidth<=window.innerWidth+1;
+                  """), (width,society,'keyboard, highlight or overflow')
+              print('Year discrepancy comparison, review count and native Enter verified on desktop and mobile viewports.')
               print('Bulk list preview, clipboard, native paste and fallback checks passed for both societies.')
               print('KSSM comparison, society switching, bilingual rich clipboard and cross-check passed.')
               print('Public reference comparison and bilingual formatted clipboard checks passed.')
