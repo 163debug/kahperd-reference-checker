@@ -1,6 +1,6 @@
 'use strict';
-const societies = {kahperd:Kahperd};
-const rule = societies.kahperd;
+const societies = {kahperd:Kahperd,kssm:Kssm};
+let rule = societies.kahperd;
 const $ = id => document.getElementById(id);
 const icons={
  book:'<path d="M3 4.5c3.2-.8 5.8-.3 9 1.6 3.2-1.9 5.8-2.4 9-1.6v14c-3.2-.8-5.8-.3-9 1.6-3.2-1.9-5.8-2.4-9-1.6z"/><path d="M12 6v14"/>',
@@ -51,7 +51,7 @@ async function copy(s){
 function invalidate(){records=[];overrides={};$('results').hidden=true;updateCount();}
 function updateCount(){
   const input=snapshot();
-  entries=passageMode()?CitationInput.extract(input.text):ReferenceInput.entries(input.text,mode,input.styles);
+  entries=passageMode()?(rule.extract||CitationInput.extract)(input.text):ReferenceInput.entries(input.text,mode,input.styles,rule.starts);
   const notice=$('formatNotice');
   notice.hidden=mode!=='ref'||!input.text.trim();
   if(!notice.hidden)notice.textContent=lastPasteStatus
@@ -87,7 +87,7 @@ function switchMode(next){
 function citationHints(){
   const ref=mode==='ref',passage=passageMode();
   $('context').hidden=ref || passage;$('scopeField').hidden=!passage;
-  citationEditor.placeholder=passage?'검사할 논문 본문이나 문단을 붙여넣으세요.':'예: (홍길동, 2019) 또는 Gide & Rist(1994)';
+  citationEditor.placeholder=rule===Kssm && !passage?'예: 홍가람과 김하늘(2024) 또는 (Lake & Reed, 2024)':passage?'검사할 논문 본문이나 문단을 붙여넣으세요.':'예: (홍길동, 2019) 또는 Gide & Rist(1994)';
   $('hint').lastElementChild.textContent=ref?'줄바꿈은 자동으로 묶습니다. 문헌 사이에 빈 줄을 넣으면 구분됩니다.':
     passage?'괄호형·서술형 인용을 찾습니다. 입력 범위를 기준으로 인용 차례를 검사합니다.':'한 줄에 인용 표현 하나씩 입력하세요.';
 }
@@ -119,9 +119,10 @@ $('clear').onclick=()=>{setInput('');invalidate();activeInput().focus();};
 for(const id of ['type','count','occurrence']) $(id).onchange=()=>{invalidate();sampleCard();};
 $('sample').onclick=()=>{
   const inject=()=>{
+    if(mode==='cite' && rule===Kssm){setInput(rule.examples.citation.join('\n'));invalidate();return;}
     const type=$('type').value;
     setInput(passageMode()?'선행연구에서는 관람 의도를 분석했다(Huang & Chiu, 2024). 홍길동(2019)은 참가 경험을 조사했다. 다른 연구에서도 유사한 결과가 나타났다(Price, 2015, 2004).':mode==='cite'?'(Price, 2015, 2004)\n홍길동 등(2016)\n(Gide & Rist, 1994)':
-      type==='auto'?[rule.examples.journal[1].replace('& ',''),rule.examples.journal[0],rule.examples.report[0]].join('\n'):
+      type==='auto'?[rule.examples.journal[1].replace('& ',''),rule.examples.journal[0],(rule.examples.report||rule.examples.book)[0]].join('\n'):
       rule.examples[type].join('\n'));
     invalidate();activeInput().focus();
   };
@@ -162,7 +163,7 @@ function card(r,index) {
   const actionable=proposal.changes.length>0;
   node.append(head,el('h4',(actionable?'수정 전':'원문')+(merged?' · 입력 '+input.firstLine+'–'+input.lastLine+'줄 결합':'')),originalText(r,input.styles,actionable?proposal:null));
   if(r.formatChecks?.length){
-    node.append(el('h4','학술지 서식 검사'));
+    node.append(el('h4',r.type==='journal'?'학술지 서식 검사':'제목 서식 검사'));
     for(const f of r.formatChecks){
       const row=el('div',undefined,'format-row');
       row.append(badge(f.status),el('span',f.field+' · '+f.label),el('small',f.ref,'loc'));node.append(row);
@@ -204,6 +205,7 @@ function render(){
   const history=passageMode()?CitationInput.history(entries,$('citationScope').value==='complete'):null;
   records=entries.map((entry,i)=>mode==='ref'?rule.reference(entry.text,overrides[i]||$('type').value,entry.styles):
     rule.citation(entry.text,history?{entry,history:history[i]}:{count:$('count').value,occurrence:$('occurrence').value}));
+  if(mode==='ref')rule.checkList?.(records);
   const out=$('results');out.hidden=false;out.replaceChildren();const head=el('div',undefined,'sectionhead');head.append(el('h2','검사 결과'));out.append(head);
   const summary=el('div',undefined,'summary resultstats');
   for(const label of [mode==='ref'?'총 참고문헌':'총 인용',rule.ok,rule.error,rule.review]){
@@ -251,6 +253,10 @@ function guidePage(){
     grid.append(box);
   }
   $('guide').replaceChildren(grid);
+  if(rule===Kssm){
+    const link=el('a','한국스포츠산업경영학회 논문투고 규정 · 2022. 05. 28. 개정');
+    link.href='https://kssm.or.kr/homepage/custom/paperrule';$('guide').prepend(link);
+  }
 }
 function testPage(){
   const list=ValidationSuite.run(), p=$('tests'),head=el('div',undefined,'sectionhead');
@@ -258,13 +264,22 @@ function testPage(){
   for(const c of list){const box=el('details',undefined,'testrow'),summary=el('summary');summary.append(el('span',c.pass?'통과':'실패','pill '+(c.pass?'good':'bad')),c.name);box.append(summary);
     for(const [label,value] of [['입력',c.input],['기대 결과',c.expected],['실제 결과',c.actual]])box.append(el('h4',label),el('div',value,'casecontent'));p.append(box);}
 }
-const descriptions={workspace:$('intro').innerHTML,guide:'제공된 한국체육학회 제10조와 제11조의 검사 기준을 항목별로 확인하세요.',tests:'테스트 항목을 열어 입력 예시, 기대 결과와 현재 검사기의 실제 결과를 비교하세요.'};
+const descriptions={workspace:$('intro').innerHTML,tests:'테스트 항목을 열어 입력 예시, 기대 결과와 현재 검사기의 실제 결과를 비교하세요.'};
 function route(){
   const key=location.hash==='#guide'?'guide':location.hash==='#tests'?'tests':'workspace';
   for(const id of ['workspace','guide','tests'])$(id).hidden=id!==key;
   for(const a of document.querySelectorAll('nav a')){if(a.hash==='#'+key)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
-  $('heading').textContent=key==='guide'?'규정 안내':key==='tests'?'테스트 결과':'한국체육학회 참고문헌 검사기';
-  $('intro').innerHTML=descriptions[key];
+  $('heading').textContent=key==='guide'?'규정 안내':key==='tests'?'테스트 결과':'체육학 분야 참고문헌 검사기';
+  $('intro').textContent=key==='guide'?rule.name+' 규정 안내':descriptions[key];
   if(key==='guide')guidePage();if(key==='tests')testPage();window.scrollTo(0,0);
 }
+$('society').onchange=()=>{
+  rule=societies[$('society').value];
+  $('type').replaceChildren();selectTypes($('type'));
+  const count=$('count');count.querySelector('[value="7"]')?.remove();
+  count.querySelector('[value="6"]').textContent=rule===Kssm?'6인':'6인 이상';
+  if(rule===Kssm)count.add(new Option('7인 이상','7'));count.value='';
+  $('occurrence').value='';$('results').replaceChildren();invalidate();
+  citationHints();sampleCard();route();toast(rule.name+' 기준으로 다시 검사해 주세요.');
+};
 window.addEventListener('hashchange',route);sampleCard();route();updateCount();

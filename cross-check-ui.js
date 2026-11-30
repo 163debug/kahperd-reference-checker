@@ -15,7 +15,7 @@ const CrossCheckUI=(()=>{
     };
     $('crossInspect').onclick=()=>{
       if(!body.value.trim() && !refs.value.trim()){toast('본문과 참고문헌 목록을 입력하세요.');body.focus();return;}
-      render(out,CrossCheck.analyze(body.value,refs.value,scope.value),body.value);
+      render(out,CrossCheck.analyze(body.value,refs.value,scope.value,rule.crossProfile),body.value);
       out.hidden=false;out.focus({preventScroll:true});out.scrollIntoView({block:'start'});
     };
   }

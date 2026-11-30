@@ -56,7 +56,7 @@ const ReferenceInput = (() => {
     return authors(line.replace(/(?:,\s*&?|&)\s*$/,''));
   }
 
-  function split(text,styles) {
+  function split(text,styles,extraStart) {
     const lines=text.split(/\r\n|[\n\r\u2028\u2029]/u);
     const offsets=[0];
     if(styles?.length)for(const m of text.matchAll(/\r\n|[\n\r\u2028\u2029]/gu))offsets.push(m.index+m[0].length);
@@ -83,7 +83,7 @@ const ReferenceInput = (() => {
     for(let i=0;i<lines.length;i++){
       const line=lines[i].trim();
       if(!line){flush(i);authorStart=-1;continue;}
-      let start=startsEntry(line)?i:-1;
+      let start=startsEntry(line)||extraStart?.(line)?i:-1;
       // A line ending with an author delimiter can belong to a wrapped author list.
       // Also support a complete author line followed by the year on its own line.
       const prev=lines[i-1]||'';
@@ -101,8 +101,8 @@ const ReferenceInput = (() => {
     return groups;
   }
 
-  function entries(text,mode,styles) {
-    if(mode==='ref')return split(text,styles);
+  function entries(text,mode,styles,extraStart) {
+    if(mode==='ref')return split(text,styles,extraStart);
     return text.split(/\r\n|[\n\r\u2028\u2029]/u).filter(s=>s.trim()).map(s=>({text:s,raw:s}));
   }
   function suggestionMessage(record,mode) {

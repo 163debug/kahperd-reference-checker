@@ -1,7 +1,7 @@
 name: Verify published cross-check
 on:
   push:
-    branches: [main]
+    branches: [main, verify-kssm]
     paths: ['*.js', '*.html', '*.css', 'rules/**', '.github/workflows/verify-cross-check.yml']
   workflow_dispatch:
 permissions:
@@ -26,8 +26,14 @@ jobs:
           from urllib.request import Request, urlopen
 
           site = 'https://163debug.github.io/kahperd-reference-checker/'
+          preview = os.environ['GITHUB_REF_NAME'] != 'main'
+          server = None
+          if preview:
+              server = subprocess.Popen(['python3', '-m', 'http.server', '8080', '--bind', '127.0.0.1'],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              site = 'http://127.0.0.1:8080/'
           revision = '?v=' + os.environ['GITHUB_SHA']
-          assets = ['index.html', 'app.js', 'cross-check.js', 'cross-check-ui.js', 'tests.js', 'suggestion-view.js', 'styles.css', 'rules/kahperd.js']
+          assets = ['index.html', 'app.js', 'cross-check.js', 'cross-check-ui.js', 'tests.js', 'suggestion-view.js', 'styles.css', 'rules/kahperd.js', 'rules/kssm.js', 'tests-kssm.js', 'reference-input.js']
           for attempt in range(48):
               try:
                   if all(urlopen(site + f + revision, timeout=12).read() == Path(f).read_bytes() for f in assets):
@@ -83,7 +89,7 @@ jobs:
                   assert row['미인용 참고문헌'] == int(scope == 'full'), result
               print(json.dumps(result, ensure_ascii=False))
               command(root + '/goog/cdp/execute', {'cmd':'Browser.grantPermissions', 'params':{
-                  'origin':'https://163debug.github.io', 'permissions':['clipboardReadWrite','clipboardSanitizedWrite']}})
+                  'origin':site.split('/', 3)[0] + '//' + site.split('/', 3)[2], 'permissions':['clipboardReadWrite','clipboardSanitizedWrite']}})
               def script(js, args=[]):
                   return command(root + '/execute/sync', {'script':js, 'args':args})
               failures = script("return ValidationSuite.run().filter(t=>!t.pass).map(t=>t.name)")
@@ -119,7 +125,45 @@ jobs:
                           break
                       time.sleep(0.2)
                   assert ok, 'Public clipboard verification failed: ' + language
+              assert script("return document.getElementById('society').value") == 'kahperd'
+              script("$('society').value='kssm'; $('society').onchange();")
+              assert script("return $('results').hidden && editor.textContent===ValidationSuite.en.slice(0,-1)")
+              for width, lang, tag in [(1280,0,'strong'),(360,1,'em')]:
+                  command(root + '/window/rect', {'width':width,'height':800})
+                  button = script("""
+                      setInput(Kssm.examples.journal[arguments[0]].slice(0,-1));
+                      invalidate(); inspect();
+                      const out=$('results');
+                      if(!out.textContent.includes('제20항') || out.textContent.includes('제11조') ||
+                         out.querySelector('.suggest ins')?.textContent!=='.') throw Error('Society-specific result failed');
+                      return [...out.querySelectorAll('button')].find(b=>b.textContent==='수정안 복사');
+                  """, [lang])
+                  command(root + '/element/' + next(iter(button.values())) + '/click', {})
+                  for attempt in range(25):
+                      passed = command(root + '/execute/async', {'args':[lang,tag], 'script':"""
+                          const [lang,tag,done]=arguments;
+                          (async()=>{
+                            const [item]=await navigator.clipboard.read();
+                            const s=await(await item.getType('text/plain')).text();
+                            const html=await(await item.getType('text/html')).text();
+                            const body=new DOMParser().parseFromString(html,'text/html').body;
+                            return s===Kssm.examples.journal[lang] && body.textContent===s &&
+                              body.querySelectorAll(tag).length===2 && !body.querySelector('mark,ins,del');
+                          })().then(done,()=>done(false));
+                      """})
+                      if passed:
+                          break
+                      time.sleep(.2)
+                  assert passed, 'KSSM formatted clipboard failed'
+              assert script("""
+                  $('crossMode').click(); $('crossBody').value='홍가람과 김하늘(2024)';
+                  $('crossRefs').value=Kssm.examples.journal[0]; $('crossInspect').click();
+                  return $('results').querySelector('.cross-overview').textContent.includes('정상 일치1건')
+              """)
+              print('KSSM comparison, society switching, bilingual rich clipboard and cross-check passed.')
               print('Public reference comparison and bilingual formatted clipboard checks passed.')
           finally:
               driver.terminate()
+              if server:
+                  server.terminate()
           PY

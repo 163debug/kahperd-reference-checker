@@ -59,9 +59,9 @@ const CrossCheck=(()=>{
     return {...entry,names,year,ok,signature,hints,years,reason:ok?'':'저자 목록 또는 출판연도를 온전히 식별할 수 없습니다.'};
   }
   // Recover potential new headers or unreadable records that ordinary line folding absorbed.
-  function readList(text){
+  function readList(text,profile){
     const list=[];
-    for(const entry of references.entries(text,'ref')){
+    for(const entry of references.entries(text,'ref',null,profile?.starts)){
       const lines=entry.raw.split('\n');let begin=0;
       function flush(end){
         const raw=lines.slice(begin,end).join('\n');
@@ -79,9 +79,9 @@ const CrossCheck=(()=>{
     return list;
   }
   const special=/재인용|as cited in|번역 연도|원저|in press|저자\s*(?:없음|미상)|연도\s*(?:없음|미상)|출판\s*중|\d{4}[a-z]?\s*[\/／]\s*\d{4}/i;
-  function auditText(text){
+  function auditText(text,profile){
     const layout=text.replace(/（/g,'(').replace(/）/g,')');
-    const known=citations.extract(layout),expressions=[],failures=[];
+    const known=(profile?.extract||citations.extract)(layout),expressions=[],failures=[];
     function failed(start,end,reason,hints=[],years=[]){
       failures.push({start,end,text:text.slice(start,end),reason,hints,years});
     }
@@ -90,6 +90,9 @@ const CrossCheck=(()=>{
     function maskSpan(a,b){for(let i=a;i<b;i++)if(mask[i]!=='\n')mask[i]=' ';}
     for(const e of known){
       let start=e.start,end=e.end;
+      if(e.uncertain || profile && e.groups.some(g=>/^[A-Z]{2,}$/.test(g.author))){
+        failed(start,end,'특수 인용의 문헌·연도 또는 단체 약어를 확인하세요.');maskSpan(start,end);continue;
+      }
       const preceding=text.slice(Math.max(0,start-110),start),after=text.slice(end,end+50);
       const secondary=/\b(?:as cited in)\s*$|재인용\s*[:：]?\s*$/i.exec(preceding);
       const secondaryAfter=/^\s*(?:에서\s*)?재인용/.exec(after);
@@ -164,8 +167,11 @@ const CrossCheck=(()=>{
     if(c.year.slice(0,4)!==r.year.slice(0,4))return false;
     return a[0]===b[0] || a.length===b.length && (a.slice().sort().join('|')===b.slice().sort().join('|') || a.every((n,i)=>nearName(n,b[i])));
   }
-  function analyze(text,list,scope='partial'){
-    const refs=readList(list),{expressions,failures}=auditText(text);
+  function analyze(text,list,scope='partial',profile){
+    const refs=readList(list,profile),{expressions,failures}=auditText(text,profile);
+    if(profile)for(const ref of refs){
+      if(!ref.ok && /\bet al\.|\s등\s*\(|\bn\.\s*d\.|in press|인쇄중|\([A-Z]+\)|(?:학회|위원회|Association|Society)/i.test(ref.text))ref.hints=[];
+    }
     const units=[],bySignature=new Map();
     for(const ref of refs){
       let u=ref.signature && bySignature.get(ref.signature);
@@ -177,7 +183,8 @@ const CrossCheck=(()=>{
     for(const e of expressions)for(const g of e.groups)for(const year of g.years){
       const c={names:citationNames(g),short:g.short,year:norm(year)};
       const key=identityKey(c.names,c.year,c.short);keys.add(key);occurrences++;
-      const matches=valid.filter(r=>exact(c,r)),uncertain=invalid.filter(r=>partialCould(r,c));
+      const matches=valid.filter(r=>exact(c,r) && (!profile || !c.short ||
+        c.names.every((name,i)=>r.names[i] && sameAuthor(name,r.names[i])))),uncertain=invalid.filter(r=>partialCould(r,c));
       const incomplete=matches.length?[]:valid.filter(r=>incompleteIdentity(c,r));
       const candidates=[...matches,...incomplete,...uncertain];
       let kind='missing',reason='입력한 참고문헌 목록에서 대응 문헌을 찾지 못했습니다.';
