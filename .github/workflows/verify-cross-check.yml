@@ -22,7 +22,7 @@ jobs:
           import shutil
           import subprocess
           import time
-          from urllib.error import URLError
+          from urllib.error import HTTPError, URLError
           from urllib.request import Request, urlopen
 
           site = 'https://163debug.github.io/kahperd-reference-checker/'
@@ -48,7 +48,10 @@ jobs:
           def command(path, data=None):
               payload = json.dumps(data).encode() if data is not None else None
               req = Request('http://127.0.0.1:9515' + path, data=payload, headers={'Content-Type':'application/json'})
-              return json.load(urlopen(req, timeout=40))['value']
+              try:
+                  return json.load(urlopen(req, timeout=40))['value']
+              except HTTPError as exc:
+                  raise RuntimeError(exc.read().decode()) from exc
 
           try:
               for attempt in range(30):
@@ -278,6 +281,8 @@ jobs:
                           card.innerText.includes('목록 1번') && card.innerText.includes('위치 2곳') &&
                           document.documentElement.scrollWidth<=window.innerWidth+1;
                   """), (width,society,'keyboard, highlight or overflow')
+              command(root+'/goog/cdp/execute',{'cmd':'Emulation.clearDeviceMetricsOverride','params':{}})
+              command(root+'/window/rect',{'width':1280,'height':850})
               for society in ['kahperd','kssm']:
                   for lang in ['ko','en']:
                       spec=script("""
@@ -304,8 +309,20 @@ jobs:
                           })(...arguments);
                       """,[society,lang])
                       for bulk in [False,True]:
-                          button=script("""return arguments[0] ? $('bulkCopy') :
-                              [...document.querySelectorAll('#results article button')].find(b=>b.textContent==='수정안 복사')""",[bulk])
+                          def visible_copy_button():
+                              return script("""
+                                  const b=arguments[0] ? $('bulkCopy') :
+                                      [...document.querySelectorAll('#results article button')].find(b=>b.textContent==='수정안 복사');
+                                  b.scrollIntoView({block:'center',behavior:'instant'});
+                                  const r=b.getBoundingClientRect(),target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                                  return b.contains(target)?b:null;
+                              """,[bulk])
+                          for attempt in range(35):
+                              button=visible_copy_button()
+                              if button:
+                                  break
+                              time.sleep(.1)
+                          assert button,(society,lang,bulk,'copy button is obscured')
                           command(root+'/element/'+next(iter(button.values()))+'/click',{})
                           for attempt in range(20):
                               ok=command(root+'/execute/async',{'args':[spec,bulk],'script':"""
