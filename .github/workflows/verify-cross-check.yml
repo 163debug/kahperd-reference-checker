@@ -33,7 +33,7 @@ jobs:
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
               site = 'http://127.0.0.1:8080/'
           revision = '?v=' + os.environ['GITHUB_SHA']
-          assets = ['index.html', 'app.js', 'cross-check.js', 'cross-check-ui.js', 'tests.js', 'suggestion-view.js', 'styles.css', 'rules/kahperd.js', 'rules/kssm.js', 'tests-kssm.js', 'tests-bulk.js', 'tests-diagnostics.js', 'reference-input.js']
+          assets = ['index.html', 'app.js', 'cross-check.js', 'cross-check-ui.js', 'tests.js', 'suggestion-view.js', 'styles.css', 'rules/kahperd.js', 'rules/kssm.js', 'tests-kssm.js', 'tests-bulk.js', 'tests-diagnostics.js', 'tests-stability.js', 'reference-input.js', 'citation-input.js']
           for attempt in range(48):
               try:
                   if all(urlopen(site + f + revision, timeout=12).read() == Path(f).read_bytes() for f in assets):
@@ -278,6 +278,54 @@ jobs:
                           card.innerText.includes('목록 1번') && card.innerText.includes('위치 2곳') &&
                           document.documentElement.scrollWidth<=window.innerWidth+1;
                   """), (width,society,'keyboard, highlight or overflow')
+              for society in ['kahperd','kssm']:
+                  for lang in ['ko','en']:
+                      spec=script("""
+                          return ((soc,lang)=>{
+                            $('refMode').click();$('society').value=soc;$('society').onchange();
+                            const ko=lang==='ko', journal=ko?'가상체육논집':'Imaginary Sport Studies',tag=ko?'strong':'em';
+                            const author=ko?'서하린, 문도윤'+(soc==='kssm'?' ':''):'Alder, D., & Birch, R. ';
+                            const expected=author+'(2023). '+(ko?'야간 구장의 접근 경험':'Walking after dusk')+'. '+journal+', 18(3), 41 56.';
+                            const raw=expected.replace('(2023).','(2023)..');
+                            const html=raw.replace(journal,'<'+tag+'>'+journal+'</'+tag+'>').replace('18(3)','<'+tag+'>18</'+tag+'>(3)');
+                            setInput('');editor.focus();const data=new DataTransfer();
+                            data.setData('text/html',html);data.setData('text/plain',raw);
+                            editor.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+                            $('inspect').click();
+                            const out=$('results'),card=out.querySelector('article'),after=card.querySelector('.suggest');
+                            const preview=$('bulkPreview');preview.closest('details').open=true;
+                            if(!after || after.textContent!==expected || preview.textContent!==expected ||
+                                ![...card.querySelectorAll('mark.err')].some(m=>m.textContent==='41 56') ||
+                                card.querySelector('.original').textContent!==raw ||
+                                [...after.querySelectorAll(tag)].map(t=>t.textContent).join('|')!==journal+'|18' ||
+                                [...after.querySelectorAll('ins,del,mark')].some(t=>t.textContent.includes('41')))
+                              throw Error('Page diagnosis, comparison or preview failed: '+soc+' '+lang);
+                            return {expected,journal,tag};
+                          })(...arguments);
+                      """,[society,lang])
+                      for bulk in [False,True]:
+                          button=script("""return arguments[0] ? $('bulkCopy') :
+                              [...document.querySelectorAll('#results article button')].find(b=>b.textContent==='수정안 복사')""",[bulk])
+                          command(root+'/element/'+next(iter(button.values()))+'/click',{})
+                          for attempt in range(20):
+                              ok=command(root+'/execute/async',{'args':[spec,bulk],'script':"""
+                                  const [spec,bulk,done]=arguments;
+                                  (async (spec,bulk)=>{
+                                    const [item]=await navigator.clipboard.read();
+                                    const plain=await (await item.getType('text/plain')).text();
+                                    const content=new DOMParser().parseFromString(await (await item.getType('text/html')).text(),'text/html').body;
+                                    return plain===spec.expected && content.textContent===plain &&
+                                      (!bulk || content.querySelectorAll('p').length===1) &&
+                                      [...content.querySelectorAll('strong,em')].every(x=>x.tagName.toLowerCase()===spec.tag) &&
+                                      [...content.querySelectorAll(spec.tag)].map(e=>e.textContent).join('|')===spec.journal+'|18' &&
+                                      !content.querySelector('mark,ins,del,.proposal-change');
+                                  })(spec,bulk).then(done,()=>done(false));
+                              """})
+                              if ok:
+                                  break
+                              time.sleep(.1)
+                          assert ok,(society,lang,bulk,'unresolved page or copied formatting changed')
+              print('Both clipboard MIME types preserve ambiguous pages for both societies and languages.')
               print('Year discrepancy comparison, review count and native Enter verified on desktop and mobile viewports.')
               print('Bulk list preview, clipboard, native paste and fallback checks passed for both societies.')
               print('KSSM comparison, society switching, bilingual rich clipboard and cross-check passed.')

@@ -46,7 +46,34 @@ const CitationInput=(()=>{
     }
     return null;
   }
-  function extract(source){
+  // Match canonically equivalent spellings, but keep every displayed span and
+  // edit in UTF-16 coordinates of the pasted source. NFC inputs need no map.
+  function canonicalView(source){
+    const text=source.normalize('NFC');
+    if(text===source)return {text,offset:i=>i};
+    const offsets=[0];
+    for(const {segment,index} of new Intl.Segmenter().segment(source)){
+      const normalized=segment.normalize('NFC');
+      // Parsing boundaries lie between graphemes. Keep interior offsets exact
+      // for unchanged code units too (e.g. surrogate pairs, CRLF).
+      for(let i=1;i<normalized.length;i++)offsets.push(index+Math.min(i,segment.length));
+      offsets.push(index+segment.length);
+    }
+    return {text,offset:i=>offsets[i]};
+  }
+  function sourceEntry(entry,source,view){
+    const start=view.offset(entry.start),end=view.offset(entry.end);
+    const local=i=>view.offset(entry.start+i)-start;
+    const text=source.slice(start,end);
+    const groups=entry.groups?.map(g=>({...g,start:local(g.start),authorEnd:local(g.authorEnd),
+      author:text.slice(local(g.start),local(g.authorEnd)),yearStart:local(g.yearStart),yearEnd:local(g.yearEnd)}));
+    return {...entry,text,start,end,...(groups?{groups}:{})};
+  }
+  function extract(source,parse=extractCanonical){
+    const view=canonicalView(source),entries=parse(view.text);
+    return view.text===source?entries:entries.map(e=>sourceEntry(e,source,view));
+  }
+  function extractCanonical(source){
     const entries=[];
     for(const match of source.matchAll(/\(([^()]*)\)/g)){
       if(/\n\s*\n/.test(match[0]))continue;
@@ -117,6 +144,6 @@ const CitationInput=(()=>{
       return contexts;
     });
   }
-  return {extract,history};
+  return {extract,history,canonicalView,sourceEntry};
 })();
 if(typeof module!=='undefined')module.exports=CitationInput;

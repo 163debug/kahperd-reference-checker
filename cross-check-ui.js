@@ -81,14 +81,14 @@ const CrossCheckUI=(()=>{
       if(identity.nameSpans){
         for(const i of edge.changed)if(identity.nameSpans[i])ranges.push(identity.nameSpans[i]);
       }else if(edge.changed.length){
-        const header=text.slice(authorStart,authorEnd);
+        const view=CitationInput.canonicalView(text.slice(authorStart,authorEnd)),header=view.text;
         let offset=0;
         for(const [i,a] of identity.names.entries()){
           const name=a.name.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&').replace(/'/g,"['’‘]").replace(/\s+/g,'\\s+');
           const m=new RegExp('(?<![\\p{L}\\p{M}])'+name+'(?![\\p{Script=Latin}\\p{M}])','iu').exec(header.slice(offset));
           if(!m)break;
           offset+=m.index;
-          if(edge.changed.includes(i))ranges.push([authorStart+offset,authorStart+offset+m[0].length]);
+          if(edge.changed.includes(i))ranges.push([authorStart+view.offset(offset),authorStart+view.offset(offset+m[0].length)]);
           offset+=m[0].length;
         }
       }

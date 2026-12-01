@@ -29,6 +29,16 @@ const ReferenceInput = (() => {
     if(raw==='('+numbers[0]+')')return null;
     return {message,replacement:numbers.every(n=>n===numbers[0])?'('+numbers[0]+')':undefined};
   }
+  // Reserve the volume/issue before interpreting a damaged page field. Groups
+  // 1–4 are the journal delimiter, volume, issue and page delimiter, as in
+  // both journal parsers. Group 5 is the entire unresolved page field.
+  function ambiguousPages(body,standard){
+    const tail=/([,;]\s*|\s+(?=\d+\s*\())(\d+)(\s*\(\s*\d+\s*\))?([,;]\s*)(\d[\d\s\p{P}\p{S}]*?\d)(\.{0,2})$/du.exec(body);
+    if(!tail)return null;
+    const pagesStart=tail.indices[5][0];
+    const displaced=tail[3] && standard && standard.indices[2][0]>=pagesStart;
+    return displaced || /\d\s+\d/.test(tail[5])?tail:null;
+  }
   function proceedings(body){
     return /[.!?]\s+[^.!?\n]*(?:학술대회\s*(?:논문집|자료집)|학술대회\s*발표집)[^.!?\n,]*,\s*\d/.test(body);
   }
@@ -96,16 +106,16 @@ const ReferenceInput = (() => {
       first=-1;
     }
     for(let i=0;i<lines.length;i++){
-      const line=lines[i].trim();
+      const line=lines[i].trim().normalize('NFC');
       if(!line){flush(i);authorStart=-1;continue;}
       let start=startsEntry(line)||extraStart?.(line)?i:-1;
       // A line ending with an author delimiter can belong to a wrapped author list.
       // Also support a complete author line followed by the year on its own line.
-      const prev=lines[i-1]||'';
+      const prev=(lines[i-1]||'').normalize('NFC');
       const continuesAuthors=authorStart>=0 && (/[,&]\s*$/.test(prev) ||
         (/[가-힣]/.test(prev) && /[.;·]\s*$/.test(prev)) || line.startsWith('('));
       if(continuesAuthors && year.test(line)){
-        const head=lines.slice(authorStart,i+1).map(s=>s.trim()).join(' ');
+        const head=lines.slice(authorStart,i+1).map(s=>s.trim()).join(' ').normalize('NFC');
         if(startsEntry(head))start=authorStart;
       }
       if(start>=0){if(first!==start)flush(start);first=start;}
@@ -123,9 +133,10 @@ const ReferenceInput = (() => {
   function suggestionMessage(record,mode) {
     if(record.original!==record.suggested)return '';
     if(mode==='ref' && record.type==='auto')return '문헌 유형을 먼저 확인해 주세요.';
+    if(record.issues.some(i=>i.id==='page-values'))return '페이지 숫자와 구분기호를 원자료에서 확인해 직접 입력하세요.';
     if(record.issues.some(i=>i.manual))return '누락된 값은 원자료에서 확인해 직접 입력하세요.';
     return record.issues.length?'자동으로 수정할 항목이 없습니다. 위의 확인 사항을 검토해 주세요.':'자동으로 수정할 항목이 없습니다.';
   }
-  return {entries,suggestionMessage,personalList,koreanDateHeader,authorGaps,issueField,proceedings};
+  return {entries,suggestionMessage,personalList,koreanDateHeader,authorGaps,issueField,ambiguousPages,proceedings};
 })();
 if(typeof module!=='undefined')module.exports=ReferenceInput;

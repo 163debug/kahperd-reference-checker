@@ -41,7 +41,8 @@ const CrossCheck=(()=>{
   function identityKey(names,year,short=false){return JSON.stringify([names,year,short]);}
   const yearsOf=s=>Array.from(s.matchAll(date),m=>norm(m[0]));
   function readRef(entry){
-    const text=entry.text.trim(),header=/^([^()]*?)\s*\(([^()]*)\)/.exec(text);
+    const view=citations.canonicalView(entry.text.trim()),text=view.text;
+    const header=/^([^()]*?)\s*\(([^()]*)\)/.exec(text);
     const loose=!header && /^(.+?)[ ,]+(\d{4}[a-z]?|n\.d\.)\s*\.\s+/i.exec(text);
     const match=header||loose;
     const head=match?.[1]||'',stamp=match?.[2]?.trim()||'';
@@ -60,7 +61,7 @@ const CrossCheck=(()=>{
     // Require visible publication details as well as a title before asserting duplication.
     const detailed=/[.!?]\s+\S[\s\S]*(?:[,:]|https?:|학위논문|대학교|University|presented at)/i.test(body);
     const signature=ok && detailed?JSON.stringify([names,year,stamp.normalize('NFC'),body.normalize('NFC').trim().replace(/\s+/g,' ')]):null;
-    return {...entry,names,nameSpans,year,ok,signature,hints,years,reason:ok?'':'저자 목록 또는 출판연도를 온전히 식별할 수 없습니다.'};
+    return {...entry,names,nameSpans:nameSpans.map(([a,b])=>[view.offset(a),view.offset(b)]),year,ok,signature,hints,years,reason:ok?'':'저자 목록 또는 출판연도를 온전히 식별할 수 없습니다.'};
   }
   // Recover potential new headers or unreadable records that ordinary line folding absorbed.
   function readList(text,profile){
@@ -83,7 +84,14 @@ const CrossCheck=(()=>{
     return list;
   }
   const special=/재인용|as cited in|번역 연도|원저|in press|저자\s*(?:없음|미상)|연도\s*(?:없음|미상)|출판\s*중|\d{4}[a-z]?\s*[\/／]\s*\d{4}/i;
-  function auditText(text,profile){
+  function auditText(source,profile){
+    const view=citations.canonicalView(source);
+    const result=auditCanonical(view.text,profile);
+    if(view.text===source)return result;
+    return {expressions:result.expressions.map(e=>citations.sourceEntry(e,source,view)),
+      failures:result.failures.map(f=>citations.sourceEntry(f,source,view))};
+  }
+  function auditCanonical(text,profile){
     const layout=text.replace(/（/g,'(').replace(/）/g,')');
     const known=(profile?.extract||citations.extract)(layout),expressions=[],failures=[];
     function failed(start,end,reason,hints=[],years=[]){
@@ -142,14 +150,16 @@ const CrossCheck=(()=>{
     return {expressions,failures:failures.sort((a,b)=>a.start-b.start)};
   }
   const sameAuthor=(a,b)=>a.name===b.name && (!a.initials || a.initials===b.initials);
+  function canShorten(c,r){return r.names.length>=3 && c.names.length<r.names.length;}
   function exact(c,r){
-    if(c.year!==r.year || !sameAuthor(c.names[0],r.names[0]))return false;
-    return c.short?r.names.length>=3:c.names.length===r.names.length && c.names.every((a,i)=>sameAuthor(a,r.names[i]));
+    if(c.year!==r.year)return false;
+    if(c.short?!canShorten(c,r):c.names.length!==r.names.length)return false;
+    return c.names.every((a,i)=>sameAuthor(a,r.names[i]));
   }
   function incompleteIdentity(c,r){
     if(c.year.slice(0,4)!==r.year.slice(0,4))return false;
-    const names=c.short?r.names.slice(0,1):r.names;
-    return (!c.short || r.names.length>=3) && c.names.length===names.length && c.names.every((a,i)=>
+    const names=c.short?r.names.slice(0,c.names.length):r.names;
+    return (!c.short || canShorten(c,r)) && c.names.length===names.length && c.names.every((a,i)=>
       a.name===names[i].name && (!a.initials || !names[i].initials || names[i].initials.startsWith(a.initials)));
   }
   function partialCould(f,c){
@@ -179,7 +189,7 @@ const CrossCheck=(()=>{
     const a=c.names,b=r.names;
     const year=c.year.slice(0,4)!==r.year.slice(0,4);
     const suffix=c.year.slice(4)!==r.year.slice(4);
-    if(c.short && (b.length<3 || b.length<a.length || profile && b.length===6))return null;
+    if(c.short && (!canShorten(c,r) || profile && b.length===6))return null;
     if(!c.short && a.length!==b.length)return null;
     const changed=[];
     for(let i=0;i<a.length;i++)if(!sameAuthor(a[i],b[i]))changed.push(i);
@@ -254,8 +264,7 @@ const CrossCheck=(()=>{
     for(const e of expressions)for(const g of e.groups)for(const [yearIndex,year] of g.years.entries()){
       const c={names:citationNames(g),short:g.short,year:norm(year)};
       const key=identityKey(c.names,c.year,c.short);keys.add(key);occurrences++;
-      const matches=valid.filter(r=>exact(c,r) && (!profile || !c.short ||
-        c.names.every((name,i)=>r.names[i] && sameAuthor(name,r.names[i])))),uncertain=invalid.filter(r=>partialCould(r,c));
+      const matches=valid.filter(r=>exact(c,r)),uncertain=invalid.filter(r=>partialCould(r,c));
       const incomplete=matches.length?[]:valid.filter(r=>incompleteIdentity(c,r));
       const candidates=[...matches,...incomplete,...uncertain];
       let blockers=[];

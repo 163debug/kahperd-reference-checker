@@ -32,7 +32,7 @@ const Kssm=(()=>{
     if(degree.test(body))return 'thesis';
     if(/\bRetrieved\b|https?:\/\/|검색일?|인출일?|\[Electronic version\]/i.test(body))return 'web';
     if(/\bp{1,2}\.\s*[A-Z]?\d/i.test(body))return 'news';
-    if(journalTail.test(body)||press.test(date))return 'journal';
+    if(input.ambiguousPages(body)||journalTail.test(body)||press.test(date))return 'journal';
     if(bookEnd.test(body))return 'book';
     return 'auto';
   }
@@ -79,7 +79,8 @@ const Kssm=(()=>{
       if(short && r.names && r.names.length!==6)issue(r,'short-prefix',error,ref,0,at,'생략 표기 앞에 표시된 저자 수를 확인하세요.','원자료를 대조해 앞 6명의 저자를 기재하세요.');
       if(short)warn('short','앞 6명과 생략 표시를 원자료의 저자 목록과 대조하세요.',0,at);
       if(!short && r.names?.length>6)issue(r,'many',error,ref,0,at,'7인 이상 참고문헌의 저자 표기','앞 6명 뒤에 등 또는 et al.을 표시하세요.');
-      const tail=journalTail.exec(core);
+      const standard=journalTail.exec(core),ambiguous=input.ambiguousPages(core,standard);
+      const tail=ambiguous||standard;
       const heading=core.slice(0,tail?.index??core.length).trimEnd();
       const split=/^(.+?[.!?])\s+(.+?)\.?$/.exec(heading);
       if(!split)warn('boundary','논문 제목과 학술지명 경계를 확인하세요.');
@@ -103,11 +104,16 @@ const Kssm=(()=>{
       }
       if(tail){
         for(const n of [1,4])if(tail[n]!==', ')issue(r,'separator',error,ref,at+tail.indices[n][0],at+tail.indices[n][1],'학술지·권호·페이지 구분','쉼표와 공백으로 구분합니다.',', ');
-        if(tail[3]){
+        if(tail[3] && !ambiguous){
           const problem=input.issueField(tail[3]);
           if(problem){const [a,b]=tail.indices[3];
             if(!problem.replacement)warn('issue-value','서로 다른 호 번호 중 실제 값을 원자료에서 확인하세요.',at+a,at+b);
             issue(r,'issue-shape',error,ref,at+a,at+b,problem.message,problem.replacement?'호 번호는 괄호 한 쌍에 한 번 적습니다.':'실제 호 번호를 원자료에서 확인해 직접 입력하세요.',problem.replacement);}
+        }
+        if(ambiguous){
+          const [a,b]=ambiguous.indices[5];
+          issue(r,'page-values',/\d\s+\d/.test(ambiguous[5])?error:review,ref,at+a,at+b,'페이지 숫자 사이의 구분을 확인하세요.','원자료에서 페이지 표기를 확인해 직접 입력하세요.');
+          r.issues.at(-1).manual=true;
         }
         if(tail[6]==='..')issue(r,'stop',error,ref,at+core.length-2,at+core.length,'페이지 뒤 마침표가 중복되었습니다.','마침표 한 개만 씁니다.','.');
         if(!tail[6])issue(r,'stop',error,ref,at+core.length,at+core.length,'페이지 뒤 마침표 누락','마침표를 추가하세요.','.');
@@ -189,7 +195,8 @@ const Kssm=(()=>{
     let slot=0;const held=new Set(unknown),order=records.map((r,i)=>held.has(i)?i:known[slot++]);
     return {order,unknown,changed:order.some((v,i)=>v!==i),ref:rules.order};
   }
-  function extract(text){
+  function extract(text){return citations.extract(text,extractCanonical);}
+  function extractCanonical(text){
     // One-to-one character substitutions keep all offsets in the user's original text.
     const layout=text.replace(/(?<=[가-힣A-Za-z])[과와](?=\s+(?:[가-힣]{2,4}|[A-Z][a-z]+)\s*\()/g,',');
     const entries=citations.extract(layout).map(e=>({...e,text:text.slice(e.start,e.end),groups:e.groups.map(g=>({...g,author:text.slice(e.start+g.start,e.start+g.authorEnd)}))}));
@@ -222,7 +229,7 @@ const Kssm=(()=>{
       if(!e.narrative && original.slice(g.authorEnd,g.yearStart)!==', ')issue(r,'comma',error,article(24),g.authorEnd,g.yearStart,'저자와 연도 사이의 쉼표와 공백','쉼표와 공백을 사용하세요.',', ');
       if(i && !/^\s*;\s*$/.test(original.slice(last.yearEnd,g.start)))issue(r,'delimiter',error,article(26),last.yearEnd,g.start,'문헌 사이의 세미콜론','서로 다른 문헌은 세미콜론으로 구분하세요.','; ');
       if(!e.narrative && g.names.length>=2 && /^[A-Z]/.test(g.author) && !g.author.includes('&'))check('and',error,24,'영문 괄호 인용의 마지막 저자 연결 기호를 확인하세요.');
-      if(e.narrative && g.names.length>=2 && !g.short && !/(?:과|와)\s+|\band\s+/i.test(g.author))check('connect',review,24,'서술형 마지막 저자 앞 접속사를 확인하세요.');
+      if(e.narrative && g.names.length>=2 && !g.short && !/(?:과|와)\s+|\band\s+/i.test(g.author.normalize('NFC')))check('connect',review,24,'서술형 마지막 저자 앞 접속사를 확인하세요.');
       if(g.short && !count)check('count',review,25,'축약 인용의 원저자 수와 인용 차례를 확인하세요.');
       else if(count===6 && local.occurrence!=='repeat')check('six',review,'20·25','정확히 6명의 첫 인용은 제20항과 제25항의 지침이 다릅니다.');
       else if(count>=7 && !g.short || count<=2 && count>0 && g.short)check('count',error,25,'원저자 수에 따른 전원·축약 표기를 확인하세요.');
@@ -233,7 +240,7 @@ const Kssm=(()=>{
       if(g.years.some((v,j)=>j && v<g.years[j-1]) && !/[;；]/.test(original.slice(g.yearStart,g.yearEnd)))issue(r,'years',error,article(27),g.yearStart,g.yearEnd,'동일 저자 문헌의 연대순 배열','입력한 연도만 정렬합니다.',g.years.slice().sort().join(', '));
       if(new Set(g.years).size<g.years.length)check('suffix',review,28,'동일 연도 문헌의 a, b, c 식별자를 참고문헌과 대조하세요.');
       const key=g.names.join('|');if(seen.has(key))check('repeat',error,27,'동일 저자는 한 번 쓰고 연도를 쉼표로 구분하세요.');seen.add(key);
-      if(last){const ko=/^[가-힣]/.test(key),prev=/^[가-힣]/.test(last.author);
+      if(last){const ko=/^[가-힣]/.test(key),prev=/^[가-힣]/.test(last.names[0]);
         if(ko && !prev || ko===prev && last.names[0].localeCompare(g.names[0],ko?'ko':'en')>0)check('order',error,26,'국문 가나다순 다음 영문 알파벳순으로 배열하세요.');}
       last=g;
     }

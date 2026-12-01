@@ -187,7 +187,8 @@ const Kahperd = (() => {
   function journal(r,start,end,styles,yearStart) {
     journalAuthors(r,yearStart);
     const body=r.original.slice(start,end);
-    const numeric=journalTail.exec(body);
+    const standard=journalTail.exec(body),ambiguous=inputParser.ambiguousPages(body,standard);
+    const numeric=ambiguous||standard;
     const partial=/(?:,\s*|\s+)\d+(?:\s*\([^)]*\))?(?:,\s*[\w–—~-]+)?\.?\s*$/.exec(body);
     const stop=numeric?.index??partial?.index??body.length;
     const heading=body.slice(0,stop);
@@ -197,7 +198,7 @@ const Kahperd = (() => {
       const [from,to]=numeric.indices[group];
       separator(r,id,ref,start+from,start+to,value,message,advice);
     };
-    if(numeric?.[3]){
+    if(numeric?.[3] && !ambiguous){
       const problem=inputParser.issueField(numeric[3]);
       if(problem){
         const [a,b]=numeric.indices[3];
@@ -208,9 +209,14 @@ const Kahperd = (() => {
     if(numeric){
       if(!emptyJournal)field('journal-comma','journal',1,', ','학술지명 뒤의 쉼표 또는 공백을 확인하세요.','학술지명에 쉼표를 붙이고 권 번호 앞에서 한 칸 띕니다.');
       field('volume-comma','volume',4,', ','권·호 뒤의 쉼표 또는 공백을 확인하세요.','페이지 앞에 쉼표와 한 칸의 공백을 씁니다.');
-      const dash=numeric[6].trim();
-      field('page-separator','volume',6,dash==='~'?'-':dash,'페이지 범위의 구분기호 또는 공백을 확인하세요.','시작 페이지와 끝 페이지를 대시로 이어 씁니다.');
-      field('page-stop','volume',8,'.','페이지 범위 뒤의 마침표를 확인하세요.','끝 페이지 번호 뒤에 마침표를 붙입니다.');
+      if(ambiguous){
+        const [a,b]=ambiguous.indices[5];
+        note(r,'page-values',/\d\s+\d/.test(ambiguous[5])?error:review,'volume',start+a,start+b,'페이지 숫자 사이의 구분을 확인하세요.','원자료에서 페이지 표기를 확인해 직접 입력하세요.').manual=true;
+      }else{
+        const dash=numeric[6].trim();
+        field('page-separator','volume',6,dash==='~'?'-':dash,'페이지 범위의 구분기호 또는 공백을 확인하세요.','시작 페이지와 끝 페이지를 대시로 이어 씁니다.');
+        field('page-stop','volume',8,'.','페이지 범위 뒤의 마침표를 확인하세요.','끝 페이지 번호 뒤에 마침표를 붙입니다.');
+      }
       if(r.doiStart!==undefined)
         separator(r,'doi-space','doi',end,r.doiStart,' ','페이지와 DOI 사이의 공백을 확인하세요.','페이지의 마침표 다음에 한 칸 띄우고 DOI를 씁니다.');
     }
@@ -266,7 +272,7 @@ const Kahperd = (() => {
   function guess(body,date) {
     if(/학위논문|dissertation|master['’]s thesis/i.test(body)) return 'thesis';
     if(inputParser.proceedings(body))return 'conference';
-    if(journalTail.exec(body)?.[3] || /,\s*\d+\s*\(\d+\)\s*,\s*\d+/.test(body) ||
+    if(inputParser.ambiguousPages(body) || journalTail.exec(body)?.[3] || /,\s*\d+\s*\(\d+\)\s*,\s*\d+/.test(body) ||
        /[.!?]\s+[^,.]+,\s*\d+,\s*\d+\s*[-–—]\s*\d+\.?\s*$/.test(body)) return 'journal';
     if(/세미나|심포지엄|학술대회|poster session|presented at|symposium|proceedings/i.test(body)) return 'conference';
     if(date?.month && /(?:\d+일|[a-z]+\s+\d+)/i.test(date.month) ||
@@ -541,9 +547,10 @@ Kahperd.citation = function citation(original,context={}) {
       (new Set(years).size<years.length || years.some(v=>v.length===4 && years.filter(w=>w.startsWith(v)).length>1))) {
       warn('year-suffix',review,'multiple',yearPos,yearPos+yearLength,'동일 연도 문헌의 구분 문자를 확인하세요.','서로 다른 문헌인지 확인하고 참고문헌과 같은 a, b, c를 사용하세요.');
     }
-    if(seen.has(a)) warn('author-repeat',error,'multiple',p,end,'동일 저자명이 반복되었습니다.','저자명 뒤에 여러 연도를 쉼표로 연결하세요.');
-    seen.set(a,true);
-    const ko=/^[가-힣]/.test(a), foreign=/^\p{Script=Latin}/u.test(a);
+    const authorKey=a.normalize('NFC');
+    if(seen.has(authorKey)) warn('author-repeat',error,'multiple',p,end,'동일 저자명이 반복되었습니다.','저자명 뒤에 여러 연도를 쉼표로 연결하세요.');
+    seen.set(authorKey,true);
+    const ko=/^[가-힣]/.test(authorKey), foreign=/^\p{Script=Latin}/u.test(a);
     if(!ko && !foreign) {warn('script',review,'citation',p,end,'저자명 표기 언어를 확인하세요.','원문과 대조하세요.');continue;}
     const shortened=parsed?raw.short:ko?/\s등$/.test(a):/\set al\.$/i.test(a);
     const names=parsed?raw.names:sameFamily?[a]:a.replace(/\s등$|\set al\.$/i,'').split(/\s*(?:,|&|\band\b)\s*/i).filter(Boolean);
@@ -560,7 +567,7 @@ Kahperd.citation = function citation(original,context={}) {
       if(!local.occurrence) warn('citation-context',review,'count',p,end,'첫 인용인지 반복 인용인지 확인하세요.',context.history?'입력한 본문보다 앞선 인용 이력은 알 수 없습니다. 첫 인용은 저자 전원, 반복 인용은 축약형을 씁니다.':'첫 인용은 전원, 반복 인용은 첫 저자와 등 또는 et al.을 표기하세요.');
       else if((local.occurrence==='first')===shortened){
         const fix=context.history && !shortened && !r.edits.some(e=>e.start<end && e.end>p)
-          ?names[0]+(ko?' 등':' et al.'):undefined;
+          ?a.split(/\s*[,，&]|\s+and\s+/i)[0].trimEnd()+(ko?' 등':' et al.'):undefined;
         warn('citation-occurrence',error,'count',p,end,'3~5인 문헌의 인용 차례와 표기가 일치하지 않습니다.','첫 인용은 모든 저자를 표시하고 반복 인용은 축약하세요.',fix);
       }
     }
