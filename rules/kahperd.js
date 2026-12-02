@@ -296,7 +296,7 @@ const Kahperd = (() => {
       for(const gap of inputParser.authorGaps(r.author))separator(r,'ko-author-comma','author',offset+gap.index,offset+gap.index+gap[0].length,', ','국문 저자 사이 구분기호를 확인하세요.','쉼표와 공백으로 구분하세요.');
     }
     if(r.type==='journal' && d) journal(r,start,end,styles,d.yearStart);
-    else if(extraTypes[r.type] && d) extraTypes[r.type](r,start,end,d);
+    else if(extraTypes[r.type] && d) extraTypes[r.type](r,start,end,d,styles);
     else if(r.type==='auto') note(r,'type-unknown',review,'parsing',0,original.length,'문헌 유형을 확정하기 어렵습니다.','이 항목의 문헌 유형을 선택해 다시 검사하세요.');
     return finish(r);
   }
@@ -365,7 +365,7 @@ Object.assign(Kahperd.extraTypes, (() => {
     if(src.empty)missing(r,'retrieval',r.type,end,'온라인 출처 URL');
     else if(src.online && !src.url)check(r,start+src.cut,end,'retrieval','온라인 출처가 URL인지 확인하세요.');
   }
-  function book(r,start,end) {
+  function book(r,start,end,date,styles) {
     publication(r,start,end,'출판도시','출판사');
     const body=r.original.slice(start,end), pair=imprint(body);
     const title=pair && body.slice(0,pair.index);
@@ -374,6 +374,19 @@ Object.assign(Kahperd.extraTypes, (() => {
       if(key)r.bookTitle={field:'책 제목',label:key==='bold'?'굵게':'이탤릭',key,start,end:start+title.length};
     }
     if(/\(Eds?\)\.?$/i.test(r.author)) check(r,0,start,'editor','편집자 약어의 마침표를 확인하세요.','제시된 규정과 예시의 (Eds.) 및 (Eds). 표기가 달라 원문을 유지했습니다.');
+    if(r.bookTitle && styles){
+      const {key,start:a,end:b,label}=r.bookTitle;
+      let unknown=false;
+      for(let i=a;i<b;i++){
+        if(/\s/.test(r.original[i]))continue;
+        if(styles[i]?.[key]==null)unknown=true;
+        if(styles[i]?.[key]!==false)continue;
+        const from=i;
+        while(i+1<b && styles[i+1]?.[key]===false)i++;
+        note(r,'book-style',Kahperd.error,'book',from,i+1,'책 제목에 '+label+' 서식이 빠졌습니다.','표시된 부분에 '+label+' 서식을 적용하세요.');
+      }
+      if(!unknown)return;
+    }
     check(r,start,end,'book-format','서식 확인 필요','국문 책 제목은 굵게, 영문은 이탤릭으로 표시하세요. 재판 이상이면 제목 뒤 판수도 원자료와 대조하세요.');
   }
   function thesis(r,start,end) {

@@ -169,3 +169,57 @@
     });
   }
 }
+
+{
+  for(const rule of [Kahperd,Kssm]){
+    const extract=rule.extract||CitationInput.extract;
+    const run=(body,refs,scope='full')=>CrossCheck.analyze(body,refs,scope,rule.crossProfile);
+    const add=(label,raw,fn)=>ValidationSuite.cases.push({name:rule.name+' · '+label,input:raw,expected:label,run(){const pass=Boolean(fn());return {pass,actual:pass?'일치':'불일치'};}});
+    for(const [body,n] of [
+      ['May(2023)는 보고했다.',1],['(May, 2023)',1],['May & Park(2023)',1],['May et al.(2023)',1],
+      ['in May (2023)',0],['(May 2023)',0],['on 5 May (2023)',0],['F(2023) = 1.23',0],['M(2023) = 4.3',0],
+      ['SD(2023) < .5',0],['IOC(2023)는 보고했다.',1],['(n=2023; May, 2023; p=.01)',1],
+      ['(May, 2023; n=2023; Park, 2024)',2],['조사기간(2023)을 검토했다.',0],
+      ['라하늘, 좌하린(2023)은 보고했다. (라하늘, 2023)',2],
+      ['라하늘(2023)은 관찰했다. 라하늘(2023)은 보고했다.'.normalize('NFD'),2]]){
+      add('QA-09~11 '+body,body,()=>{const entries=extract(body);
+        return entries.length===n && entries.every(e=>body.slice(e.start,e.end)===e.text) &&
+          entries.every(e=>rule.citation(e.text,{entry:e}).suggested===e.text || !body.includes('n=2023'));
+      });
+    }
+    const ref='서하린 '+(rule===Kssm?'(2023. 5. 18)':'(2023, 5월 18일)')+'. 야간 구장이 문을 열다. 가상일보, p. A4.';
+    add('QA-08 발행일과 기자명 대응',ref,()=>run('서하린(2023)은 보도했다.',ref).stats.matches===1);
+    for(const scope of ['partial','full'])add('QA-11 통계·인용 혼합 '+scope,ref,()=>{
+      const r=run('F(2023) = 1.23. (n=2023; 서하린, 2023)',ref,scope);
+      return r.stats.matches===1 && r.stats.missing===0;
+    });
+  }
+}
+
+{
+  function test(label,raw,fn){
+    ValidationSuite.cases.push({name:label,input:raw,expected:label,run(){const pass=Boolean(fn());return {pass,actual:pass?'일치':'불일치'};}});
+  }
+  for(const [title,head,imprint,key] of [['가상 구장 연구','서하린(2021). ','부산: 가상출판.','bold'],['Night walking','Alder, D. (2021). ','Bristol: Imaginary Press.','italic']]){
+    const text=head+title+'. '+imprint;
+    for(const mode of ['전달','일부 누락','미전달']){
+      test('QA-12 · '+key+' '+mode,text,()=>{
+        const styles=mode==='미전달'?null:Array.from(text,(_,i)=>({[key]:i>=head.length && i<head.length+title.length && (mode!=='일부 누락'||i!==head.length+1)}));
+        const r=Kahperd.reference(text,'book',styles);
+        return r.suggested===text && (mode==='전달'?r.status===Kahperd.ok:mode==='미전달'?r.status===Kahperd.review:
+          r.issues.some(i=>i.id==='book-style' && i.start===head.length+1 && i.end===head.length+2));
+      });
+    }
+  }
+  for(const [first,err] of [['J.-H.',false],['J.‐H.',false],['J.-H',true],['J.--H.',true]]){
+    const text='Alder, '+first+', & Birch, R. (2023). Why walk? Evening exercise. Imaginary Sport Studies, 18(3), 41-56.';
+    for(const rich of [true,false]){
+      test('QA-13/14 · '+first+' · '+rich,text,()=>{
+        const pos=text.indexOf('Imaginary'),end=text.indexOf(', 18'),vol=text.indexOf('18(');
+        const r=Kssm.reference(text,'journal',rich?Array.from(text,(_,i)=>({italic:i>=pos && i<end || i===vol || i===vol+1})):null);
+        return r.issues.some(i=>i.id==='author-form')===err && r.suggested===text &&
+          (rich?r.title==='Why walk? Evening exercise.' && !r.issues.some(i=>i.id==='boundary'||i.id==='title-case'):r.issues.some(i=>i.id==='boundary'));
+      });
+    }
+  }
+}

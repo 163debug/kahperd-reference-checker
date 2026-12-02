@@ -40,13 +40,13 @@ const CrossCheck=(()=>{
   }
   function identityKey(names,year,short=false){return JSON.stringify([names,year,short]);}
   const yearsOf=s=>Array.from(s.matchAll(date),m=>norm(m[0]));
-  function readRef(entry){
+  function readRef(entry,profile){
     const view=citations.canonicalView(entry.text.trim()),text=view.text;
     const header=/^([^()]*?)\s*\(([^()]*)\)/.exec(text);
     const loose=!header && /^(.+?)[ ,]+(\d{4}[a-z]?|n\.d\.)\s*\.\s+/i.exec(text);
     const match=header||loose;
     const head=match?.[1]||'',stamp=match?.[2]?.trim()||'';
-    const year=stamp.split(',')[0].trim().toLowerCase();
+    const year=profile?.dateYear?.(stamp) || stamp.split(',')[0].trim().toLowerCase();
     const nameSpans=[],names=readNames(head,nameSpans);
     const body=match?text.slice(match[0].length).replace(/^[.\s]+/,''):'';
     const exceptional=/재인용|as cited in|원저\s*[:(]|\boriginal work published\b/i.test(text) ||
@@ -70,7 +70,7 @@ const CrossCheck=(()=>{
       const lines=entry.raw.split('\n');let begin=0;
       function flush(end){
         const raw=lines.slice(begin,end).join('\n');
-        list.push(readRef({raw,text:raw.replace(/[^\S\n]*\n[^\S\n]*/g,' '),firstLine:entry.firstLine+begin,lastLine:entry.firstLine+end-1,index:list.length+1}));
+        list.push(readRef({raw,text:raw.replace(/[^\S\n]*\n[^\S\n]*/g,' '),firstLine:entry.firstLine+begin,lastLine:entry.firstLine+end-1,index:list.length+1},profile));
         begin=end;
       }
       for(let i=1;i<lines.length;i++){
@@ -121,6 +121,8 @@ const CrossCheck=(()=>{
     }
     function inspect(start,end,raw){
       const s=raw.trim();
+      if((citations.numericResult(text.slice(0,start),text.slice(end)) || citations.calendarContext(text.slice(0,start))) && /^\d{4}$/.test(s))return;
+      if(!s.replace(/[;；\s]/g,'') || s.split(/[;；]/).every(part=>!part.trim() || /^\s*(?:n|p|t|F|M|SD|SE|CI|OR|r)\s*[=<>≤≥≈]\s*[-+]?[\d.]+\s*$/i.test(part)))return;
       if(!s || /^(?:N|n|p|t|F|r|SD|M|CI|OR|β|χ²)\s*[=<>≤≥]|^\d+(?:\.\d+)?\s*%|^(?:이하|단위|표\s*\d|그림\s*\d)/i.test(s))return;
       if(/^(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}$/i.test(s))return;
       const ys=yearsOf(s),prefix=text.slice(Math.max(0,start-120),start);

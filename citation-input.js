@@ -15,7 +15,7 @@ const CitationInput=(()=>{
   const groupPattern=new RegExp('('+author+')([\\s,，;；:：]*)('+dates+')','duy');
   const yearsOnly=new RegExp('^\\s*('+dates+')\\s*$','u');
   const beforeYear=new RegExp('(?<![\\p{L}\\p{N}])('+author+')([\\s,，]*)$','u');
-  const koreanPerson=/^(?:남궁|선우|독고|제갈|사공|황보|서문|[김이박최정강조윤장임한오서신권황안송전홍유고문양손배백허남심노하곽성차주우구민진류나엄채공천방허지길반명봉두표추모설여마육탁빈려])[가-힣]{1,3}$/;
+  const koreanPerson=/^(?:남궁|선우|독고|제갈|사공|황보|서문|[김이박최정강조윤장임한오서신권황안송전홍유고문양손배백허남심노하곽성차주우구민진류나엄채공천방허지길반명봉두표추모설여마육탁빈려라좌옹팽피편궉연경복음기빙사승시옥용예변])[가-힣]{1,3}$/;
   const nonAuthor=/^(?:이하|이후|이전|이때|이상|정도|정부|조사|조사결과|조사기간|연구|선행연구|참가자|참여자|결과|기간|연도|지난해|이번|보고서|기준|표본|표|그림|또한|반면|한편|다만|예시|year|in|since|from|during|between|table|figure|fig|spring|summer|fall|winter|sample|survey|phase|season|wave|data|model)$/i;
   function identity(authorText){
     if(initialsOnly.test(authorText))return {names:[authorText.trim().replace(/\s+/g,' ')],short:false,withInitials:true};
@@ -25,6 +25,16 @@ const CitationInput=(()=>{
     return {names,short};
   }
   const calendar=/^(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)$/i;
+  // A name followed by a year differs from a variable followed by a numeric result.
+  function numericResult(left,right){
+    return /(?:^|[^\p{L}\p{N}])(?:[A-Za-z]|SD|SE|CI|OR|χ²)\s*$/u.test(left) &&
+      /^\s*(?:[=<>≤≥≈]|was\s+equal\s+to)\s*[+−-]?(?:\d|\.\d)/i.test(right);
+  }
+  function calendarContext(left){
+    const name=/([A-Za-z]+)\s*$/.exec(left);
+    return name && calendar.test(name[1]) &&
+      /(?:\b(?:in|during|since|until|from|dated|of)\s+|\d{1,2}\s+)$/i.test(left.slice(0,name.index));
+  }
   function work(m,base=0){
     const who=identity(m[1]);
     if(!who || !m[2] || calendar.test(m[1]) && !m[2].trim() || /^(?:N|P|CI|SD|SE|OR)$/i.test(m[1]))return null;
@@ -89,12 +99,27 @@ const CitationInput=(()=>{
           if(rest)rest.index+=skip;
           candidate=rest;
         }
-        if(!candidate || calendar.test(candidate[1]) || /\n\s*\n/.test(candidate[0]))continue;
+        if(!candidate || numericResult(left,source.slice(end)) ||
+           calendarContext(left) || /\n\s*\n/.test(candidate[0]))continue;
         start-=left.length-candidate.index;
         const yearStart=match.index-start+1+match[1].indexOf(date[1]);
         groups=[{...identity(candidate[1]),author:candidate[1],start:0,authorEnd:candidate[1].length,yearStart,yearEnd:yearStart+date[1].length,years:splitYears(date[1])}];
       }else{
-        groups=parenthetical(match[0]);if(!groups)continue;
+        groups=parenthetical(match[0]);
+        if(!groups){
+          const parts=[...match[1].matchAll(/[^;；]+/g)];
+          const statistic=/^\s*(?:n|p|t|F|M|SD|SE|CI|OR|r)\s*[=<>≤≥≈]\s*[-+]?(?:\d+(?:\.\d+)?|\.\d+)\s*$/i;
+          if(parts.length>1 && parts.some(m=>statistic.test(m[0]))){
+            for(const part of parts){
+              const raw=part[0].trim(),only=parenthetical('('+raw+')');
+              if(!only)continue;
+              const pos=start+1+part.index+part[0].indexOf(raw);
+              entries.push({text:raw,start:pos,end:pos+raw.length,narrative:false,
+                groups:only.map(g=>({...g,start:g.start-1,authorEnd:g.authorEnd-1,yearStart:g.yearStart-1,yearEnd:g.yearEnd-1}))});
+            }
+          }
+          continue;
+        }
       }
       entries.push({text:source.slice(start,end),start,end,groups,narrative:!!date});
     }
@@ -144,6 +169,6 @@ const CitationInput=(()=>{
       return contexts;
     });
   }
-  return {extract,history,canonicalView,sourceEntry};
+  return {extract,history,canonicalView,sourceEntry,numericResult,calendarContext};
 })();
 if(typeof module!=='undefined')module.exports=CitationInput;

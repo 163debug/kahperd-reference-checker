@@ -11,7 +11,7 @@ const Kssm=(()=>{
   const rules=Object.fromEntries(Object.keys(types).map((key,i)=>[key,article(20)+(i?' '+i+') '+types[key]:'')]));
   Object.assign(rules,{type:article(20),citation:article('21~29'),order:article(20)+' 참고문헌 배열'});
   const header=/^\s*(.*?)\s*\((\d{4}[a-z]?(?:(?:\s*,|\s*\.)\s*[^()]*)?|n\.\s*d\.|in press|인쇄중)\)([ \t]*[.,;:]*\s*)/i;
-  const person=/[\p{Script=Latin}’'-]+(?: [\p{Script=Latin}’'-]+)*,\s*(?:\p{Lu}\.\s*)+/gu;
+  const person=/[\p{Script=Latin}’'-]+(?: [\p{Script=Latin}’'-]+)*,\s*(?:\p{Lu}\.(?:[-‐]\p{Lu}\.)?\s*)+/gu;
   const journalTail=/((?:,\s*)+|;\s*|\s+)(\d+)((?:\(\d+\))+|\(\(\d+\)\))?((?:,\s*)+|;\s*|\s+)(\d+(?:\s*[-–]\s*\d+)?)(\.{0,2})$/d;
   const bookEnd=/[.!?]\s+([^.!?:/]*):\s*([^:/]*)$/;
   const degree=/미간행\s*(?:석사|박사)학위논문|(?:석사|박사)학위논문|(?:unpublished\s+)?(?:doctoral dissertation|master['’]s thesis)/i;
@@ -91,7 +91,19 @@ const Kssm=(()=>{
       const standard=journalTail.exec(core),ambiguous=input.ambiguousPages(core,standard);
       const tail=ambiguous||standard;
       const heading=core.slice(0,tail?.index??core.length).trimEnd();
-      const split=/^(.+?[.!?])\s+(.+?)\.?$/.exec(heading);
+      let split=/^(.+?[.!?])\s+(.+?)\.?$/.exec(heading);
+      if(split && /[.!?]\s/.test(split[2]) && tail && styles){
+        // A visible transition into a uniformly emphasized journal identifies
+        // its start even when the article title has several sentences.
+        for(const boundary of heading.matchAll(/[.!?]\s+/g)){
+          const from=boundary.index+boundary[0].length, journal=heading.slice(from);
+          const key=/[가-힣]/.test(journal)?'bold':'italic';
+          if(styles[at+boundary.index]?.[key]!==true && !/[.!?]\s/.test(journal) &&
+             Array.from({length:journal.length},(_,i)=>i).every(i=>/\s/.test(journal[i]) || styles[at+from+i]?.[key]===true)){
+            split=[heading,heading.slice(0,boundary.index+1),journal];break;
+          }
+        }
+      }
       if(!split)warn('boundary','논문 제목과 학술지명 경계를 확인하세요.');
       if(split){
         if(tail && !/[.!?]\s/.test(split[2]) && input.duplicateTitleStop(split[1])){
@@ -99,7 +111,7 @@ const Kssm=(()=>{
           issue(r,'title-stop',error,ref,end-2,end,'논문 제목 끝의 마침표가 중복되었습니다.','제목 끝에 마침표 한 개만 씁니다.','.');
         }
         r.title=split[1];const pos=at+heading.lastIndexOf(split[2]),key=/[가-힣]/.test(split[2])?'bold':'italic';
-        if(!/[가-힣]/.test(split[1]) && /^(?:[a-z])|:\s+[a-z]|(?<![.!?:]\s)\s[A-Z][\p{L}]+/u.test(split[1]))warn('title-case','제목 첫 단어·부제·고유명칭의 대소문자를 확인하세요.',at,at+split[1].length);
+        if(!/[가-힣]/.test(split[1]) && /^(?:[a-z])|:\s+[a-z]|(?<=[^.!?:\s])\s+[A-Z][\p{L}]+/u.test(split[1]))warn('title-case','제목 첫 단어·부제·고유명칭의 대소문자를 확인하세요.',at,at+split[1].length);
         if(!/[.!?]\s/.test(split[2]))style(r,styles,'학술지명',pos,pos+split[2].length,key);
         else warn('boundary','여러 문장 중 학술지명의 시작 위치를 확인하세요.');
         if(tail){
@@ -300,6 +312,6 @@ const Kssm=(()=>{
       });
     }
   }
-  return {checkList,crossProfile:{extract,starts},name,types,rules,examples,guide,reference,citation,extract,sortReferences,starts,ok,error,review};
+  return {checkList,crossProfile:{extract,starts,dateYear:stamp=>/^(\d{4})\.\s*(?:[1-9]|1[0-2])\.\s*(?:[1-9]|[12]\d|3[01])\.?$/.exec(stamp)?.[1]},name,types,rules,examples,guide,reference,citation,extract,sortReferences,starts,ok,error,review};
 })();
 if(typeof module!=='undefined')module.exports=Kssm;

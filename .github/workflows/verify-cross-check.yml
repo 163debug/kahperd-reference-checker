@@ -348,6 +348,17 @@ jobs:
                                       break
                                   time.sleep(.1)
                               assert ok,(society,lang,bulk,'unresolved page or copied formatting changed')
+              for society in ['kahperd','kssm']:
+                  assert script("""
+                      const soc=arguments[0];$('society').value=soc;$('society').onchange();
+                      $('crossMode').click();$('crossScope').value='full';
+                      $('crossBody').value='라하늘(2023)은 보도했다. May(2022)는 분석했다. F(2023) = 1.23.';
+                      const stamp=soc==='kssm'?'2023. 5. 18':'2023, 5월 18일';
+                      $('crossRefs').value='라하늘 ('+stamp+'). 야간 보도. 가상일보, p. A4.\\nMay, R. (2022). A study. Imaginary Journal, 2(1), 2-4.';
+                      $('crossInspect').click();
+                      const summary=$('results').querySelector('.cross-overview').textContent;
+                      return summary.includes('정상 일치2건') && summary.includes('확인 필요0건') && summary.includes('수정 필요0건');
+                  """,[society]), (society,'final citation and publication date check')
               print('Both clipboard MIME types preserve ambiguous pages for both societies and languages.')
               print('Year discrepancy comparison, review count and native Enter verified on desktop and mobile viewports.')
               print('Bulk list preview, clipboard, native paste and fallback checks passed for both societies.')
