@@ -33,11 +33,20 @@ const ReferenceInput = (() => {
   // 1–4 are the journal delimiter, volume, issue and page delimiter, as in
   // both journal parsers. Group 5 is the entire unresolved page field.
   function ambiguousPages(body,standard){
-    const tail=/([,;]\s*|\s+(?=\d+\s*\())(\d+)(\s*\(\s*\d+\s*\))?([,;]\s*)(\d[\d\s\p{P}\p{S}]*?\d)(\.{0,2})$/du.exec(body);
+    const tail=/((?:,\s*)+|;\s*|\s+(?=\d+\s*\())(\d+)(\s*\(\s*\d+\s*\))?((?:,\s*)+|;\s*)(\d[\d\s\p{P}\p{S}]*?\d)(\.{0,2})$/du.exec(body);
     if(!tail)return null;
     const pagesStart=tail.indices[5][0];
     const displaced=tail[3] && standard && standard.indices[2][0]>=pagesStart;
     return displaced || /\d\s+\d/.test(tail[5])?tail:null;
+  }
+  // Inspect only a title already separated from the journal and numeric fields.
+  function duplicateTitleStop(title){
+    if(!/[^.\s]\.\.$/.test(title) || /(?:https?:\/\/|doi:\s*|10\.\d{4,9}\/)\S*\.\.$/i.test(title))return false;
+    const word=title.slice(0,-2).match(/[\p{L}]+$/u)?.[0];
+    if(!word)return false;
+    if(/^[\p{Script=Latin}]+$/u.test(word) &&
+       (word.length<=2 || /^[A-Z]+$/.test(word) || /^(?:etc|inc|ltd|corp|fig|vol|misc|dept|univ|approx|assoc|trans|suppl|eds?)$/i.test(word)))return false;
+    return true;
   }
   function proceedings(body){
     return /[.!?]\s+[^.!?\n]*(?:학술대회\s*(?:논문집|자료집)|학술대회\s*발표집)[^.!?\n,]*,\s*\d/.test(body);
@@ -137,6 +146,6 @@ const ReferenceInput = (() => {
     if(record.issues.some(i=>i.manual))return '누락된 값은 원자료에서 확인해 직접 입력하세요.';
     return record.issues.length?'자동으로 수정할 항목이 없습니다. 위의 확인 사항을 검토해 주세요.':'자동으로 수정할 항목이 없습니다.';
   }
-  return {entries,suggestionMessage,personalList,koreanDateHeader,authorGaps,issueField,ambiguousPages,proceedings};
+  return {entries,suggestionMessage,personalList,koreanDateHeader,authorGaps,issueField,ambiguousPages,duplicateTitleStop,proceedings};
 })();
 if(typeof module!=='undefined')module.exports=ReferenceInput;

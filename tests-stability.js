@@ -37,6 +37,59 @@
         for(const token of [name,'18'])for(let i=text.indexOf(token);i<text.indexOf(token)+token.length;i++)styles[i][key]=true;
         return {text,styles,r:rule.reference(text,'auto',styles)};
       }
+      const correct=line+'41-56.',title=lang==='ko'?'야간 구장의 접근 경험':'Walking after dusk';
+      for(const selected of ['auto','journal']){
+        for(const [label,raw,spans] of [
+          ['QA-04',correct.replace(title+'.',title+'..'),['..']],
+          ['QA-05',correct.replace(name+',',name+',,'),[',, ']],
+          ['QA-06',correct.replace('(3),','(3),,'),[',, ']],
+          ['QA-06 복합',correct.replace('(2023).','(2023)..').replace('(3),','(3),,').slice(0,-1),['.. ', ',, ', '']]
+        ]){
+          check(label,lang+' '+selected+' · 위치, 서식 범위, 수정안과 재검사',raw,()=>{
+            const r=rule.reference(raw,selected);
+            const spansFound=r.edits.map(e=>raw.slice(e.start,e.end)).sort();
+            return r.type==='journal' && r.status===rule.error && r.suggested===correct &&
+              JSON.stringify(spansFound)===JSON.stringify([...spans].sort()) &&
+              r.formatChecks.map(f=>raw.slice(f.start,f.end)).join('|')===name+'|18' &&
+              r.formatChecks.every(f=>f.status===rule.review) && !rule.reference(r.suggested,selected).edits.length;
+          });
+        }
+      }
+      check('QA-05',lang+' · 실제 서식 오류와 구두점 오류 동시 진단',correct,()=>{
+        const raw=correct.replace(name+',',name+',,');
+        const r=rule.reference(raw,'auto',Array.from(raw,()=>({bold:false,italic:false})));
+        return r.formatChecks.every(f=>f.status===rule.error) && r.formatChecks.length===2 &&
+          r.suggested===correct && r.issues.some(i=>raw.slice(i.start,i.end)===',, ');
+      });
+      check('QA-02/06',lang+' · 중복 쉼표 뒤 불확실한 페이지 보존',correct,()=>{
+        const raw=correct.replace('(3),','(3),,').replace('41-56','41 56');
+        const r=rule.reference(raw);
+        return r.suggested===correct.replace('41-56','41 56') &&
+          r.issues.some(i=>i.id==='page-values' && raw.slice(i.start,i.end)==='41 56');
+      });
+      for(const t of ['Why walk? Walking after dusk','Walking... after dusk','Walking after dusk...','The U.S..','https://example.org/dusk..']){
+        const raw=correct.replace(title+'.',t.endsWith('.')?t:t+'.');
+        check('QA-04',lang+' · 제목 구두점 보존 '+t,raw,()=>rule.reference(raw).suggested===raw);
+      }
+      for(const suffix of [' doi: 10.1234/example.2023.18',' https://doi.org/10.1234/example.2023.18']){
+        const raw=correct.replace(name+',',name+',,')+suffix;
+        check('QA-05',lang+' · DOI 식별자 보존 '+suffix,raw,()=>{
+          const clean=rule.reference(correct+suffix),damaged=rule.reference(raw);
+          return damaged.suggested===clean.suggested && damaged.suggested.endsWith('10.1234/example.2023.18');
+        });
+      }
+      if(lang==='en'){
+        const raw=correct.replace('(2023)','2023');
+        check('QA-07','권호·서식 위치와 영문 저자 원문 보존',raw,()=>{
+          const r=rule.reference(raw);
+          return r.suggested===correct && r.edits.length===1 && raw.slice(r.edits[0].start,r.edits[0].end)==='2023' &&
+            r.formatChecks.map(f=>raw.slice(f.start,f.end)).join('|')===name+'|18';
+        });
+        for(const text of ['Group 2023. Walking after dusk.','Report No. 2023. Bristol: Publisher.',
+          correct.replace(title,'The 2021 report, edition 2018')]){
+          check('QA-07','단체명·판수·제목 속 숫자 보존',text,()=>!rule.reference(text).edits.some(e=>e.replacement==='(2023)'||e.replacement==='(2021)'||e.replacement==='(2018)'));
+        }
+      }
       for(const page of ['41 56','81\u00a0 94','41 56-58']){
         check('QA-02',lang+' · 페이지 위치와 값 보존 '+page,line+page+'.',()=>{
           const {r,text}=fixture(page),issue=r.issues.find(i=>i.id==='page-values');

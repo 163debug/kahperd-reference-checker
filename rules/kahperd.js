@@ -168,7 +168,7 @@ const Kahperd = (() => {
     else if(unavailable)note(r,'journal-format',review,ref,start,end,'서식 확인 필요 · '+field,'서식 정보가 전달되지 않아 굵게/이탤릭은 확인할 수 없습니다. 해당 부분을 원자료에서 확인하세요.');
   }
   // Match numeric fields from the right so commas in prose and DOI suffixes stay intact.
-  const journalTail=/(\s*[,;]\s*|\s+|(?<=학회지|학술지))(\d+)(?:\s*((?:\(\d+\))+|\(\(\d+\)\)))?(\s*[,;]\s*|\s+|(?<=\)))(\d+)(\s*[-–—~]\s*)(\d+)(\s*(?:\.\.|[.,;])?)$/d;
+  const journalTail=/(\s*(?:,\s*)+|\s*;\s*|\s+|(?<=학회지|학술지))(\d+)(?:\s*((?:\(\d+\))+|\(\(\d+\)\)))?(\s*(?:,\s*)+|\s*;\s*|\s+|(?<=\)))(\d+)(\s*[-–—~]\s*)(\d+)(\s*(?:\.\.|[.,;])?)$/d;
   function journalTitleCase(r,start,title) {
     if(!/^[“‘"'(\[]*[A-Za-z]/.test(title))return;
     for(const match of title.matchAll(/(^|[\s:])([“‘"'(\[]*)([A-Za-z][A-Za-z’'-]*)/g)){
@@ -250,6 +250,10 @@ const Kahperd = (() => {
     if(emptyJournal)
       missing(r,'journal-name','journal',start+stop,'학술지명');
     else if(!split)note(r,'title-boundary',review,'parsing',start,start+stop,'제목 뒤의 마침표와 학술지명이 시작되는 위치를 확인하세요.','제목과 학술지의 경계를 원자료에서 확인하세요. 경계가 불명확해 마침표를 자동으로 삽입하지 않습니다.');
+    if(numeric && split && inputParser.duplicateTitleStop(split[1])){
+      const end=start+split[1].length;
+      separator(r,'title-stop','titleSeparator',end-2,end,'.','논문 제목 끝의 마침표가 중복되었습니다.','제목 끝에 마침표 한 개만 씁니다.');
+    }
     if(split)journalTitleCase(r,start,split[1]);
     r.formatChecks=[];
     const journalName=split?.[2].trim();

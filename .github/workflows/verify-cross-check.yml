@@ -285,63 +285,69 @@ jobs:
               command(root+'/window/rect',{'width':1280,'height':850})
               for society in ['kahperd','kssm']:
                   for lang in ['ko','en']:
-                      spec=script("""
-                          return ((soc,lang)=>{
-                            $('refMode').click();$('society').value=soc;$('society').onchange();
-                            const ko=lang==='ko', journal=ko?'가상체육논집':'Imaginary Sport Studies',tag=ko?'strong':'em';
-                            const author=ko?'서하린, 문도윤'+(soc==='kssm'?' ':''):'Alder, D., & Birch, R. ';
-                            const expected=author+'(2023). '+(ko?'야간 구장의 접근 경험':'Walking after dusk')+'. '+journal+', 18(3), 41 56.';
-                            const raw=expected.replace('(2023).','(2023)..');
-                            const html=raw.replace(journal,'<'+tag+'>'+journal+'</'+tag+'>').replace('18(3)','<'+tag+'>18</'+tag+'>(3)');
-                            setInput('');editor.focus();const data=new DataTransfer();
-                            data.setData('text/html',html);data.setData('text/plain',raw);
-                            editor.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
-                            $('inspect').click();
-                            const out=$('results'),card=out.querySelector('article'),after=card.querySelector('.suggest');
-                            const preview=$('bulkPreview');preview.closest('details').open=true;
-                            if(!after || after.textContent!==expected || preview.textContent!==expected ||
-                                ![...card.querySelectorAll('mark.err')].some(m=>m.textContent==='41 56') ||
-                                card.querySelector('.original').textContent!==raw ||
-                                [...after.querySelectorAll(tag)].map(t=>t.textContent).join('|')!==journal+'|18' ||
-                                [...after.querySelectorAll('ins,del,mark')].some(t=>t.textContent.includes('41')))
-                              throw Error('Page diagnosis, comparison or preview failed: '+soc+' '+lang);
-                            return {expected,journal,tag};
-                          })(...arguments);
-                      """,[society,lang])
-                      for bulk in [False,True]:
-                          def visible_copy_button():
-                              return script("""
-                                  const b=arguments[0] ? $('bulkCopy') :
-                                      [...document.querySelectorAll('#results article button')].find(b=>b.textContent==='수정안 복사');
-                                  b.scrollIntoView({block:'center',behavior:'instant'});
-                                  const r=b.getBoundingClientRect(),target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-                                  return b.contains(target)?b:null;
-                              """,[bulk])
-                          for attempt in range(35):
-                              button=visible_copy_button()
-                              if button:
-                                  break
-                              time.sleep(.1)
-                          assert button,(society,lang,bulk,'copy button is obscured')
-                          command(root+'/element/'+next(iter(button.values()))+'/click',{})
-                          for attempt in range(20):
-                              ok=command(root+'/execute/async',{'args':[spec,bulk],'script':"""
-                                  const [spec,bulk,done]=arguments;
-                                  (async (spec,bulk)=>{
-                                    const [item]=await navigator.clipboard.read();
-                                    const plain=await (await item.getType('text/plain')).text();
-                                    const content=new DOMParser().parseFromString(await (await item.getType('text/html')).text(),'text/html').body;
-                                    return plain===spec.expected && content.textContent===plain &&
-                                      (!bulk || content.querySelectorAll('p').length===1) &&
-                                      [...content.querySelectorAll('strong,em')].every(x=>x.tagName.toLowerCase()===spec.tag) &&
-                                      [...content.querySelectorAll(spec.tag)].map(e=>e.textContent).join('|')===spec.journal+'|18' &&
-                                      !content.querySelector('mark,ins,del,.proposal-change');
-                                  })(spec,bulk).then(done,()=>done(false));
-                              """})
-                              if ok:
-                                  break
-                              time.sleep(.1)
-                          assert ok,(society,lang,bulk,'unresolved page or copied formatting changed')
+                      for compound in [False,True]:
+                          spec=script("""
+                              return ((soc,lang,compound)=>{
+                                $('refMode').click();$('society').value=soc;$('society').onchange();
+                                const ko=lang==='ko', journal=ko?'가상체육논집':'Imaginary Sport Studies',tag=ko?'strong':'em';
+                                const author=ko?'서하린, 문도윤'+(soc==='kssm'?' ':''):'Alder, D., & Birch, R. ';
+                                const base=author+'(2023). '+(ko?'야간 구장의 접근 경험':'Walking after dusk')+'. '+journal+', 18(3), 41 56.';
+                                const expected=compound?base.replace('41 56','41-56'):base;
+                                let raw=expected.replace('(2023).','(2023)..');
+                                if(compound){
+                                  raw=raw.replace('. '+journal,'.. '+journal).replace(journal+',',journal+',,').replace('(3),','(3),,').slice(0,-1);
+                                  if(!ko)raw=raw.replace('(2023)..','2023.');
+                                }
+                                const html=raw.replace(journal,'<'+tag+'>'+journal+'</'+tag+'>').replace('18(3)','<'+tag+'>18</'+tag+'>(3)');
+                                setInput('');editor.focus();const data=new DataTransfer();
+                                data.setData('text/html',html);data.setData('text/plain',raw);
+                                editor.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+                                $('inspect').click();
+                                const out=$('results'),card=out.querySelector('article'),after=card.querySelector('.suggest');
+                                const preview=$('bulkPreview');preview.closest('details').open=true;
+                                if(!after || after.textContent!==expected || preview.textContent!==expected ||
+                                    (!compound && ![...card.querySelectorAll('mark.err')].some(m=>m.textContent==='41 56')) ||
+                                    card.querySelector('.original').textContent!==raw ||
+                                    [...after.querySelectorAll(tag)].map(t=>t.textContent).join('|')!==journal+'|18' ||
+                                    [...after.querySelectorAll('ins,del,mark')].some(t=>t.textContent.includes('41')))
+                                  throw Error('Page diagnosis, comparison or preview failed: '+soc+' '+lang);
+                                return {expected,journal,tag};
+                              })(...arguments);
+                          """,[society,lang,compound])
+                          for bulk in [False,True]:
+                              def visible_copy_button():
+                                  return script("""
+                                      const b=arguments[0] ? $('bulkCopy') :
+                                          [...document.querySelectorAll('#results article button')].find(b=>b.textContent==='수정안 복사');
+                                      b.scrollIntoView({block:'center',behavior:'instant'});
+                                      const r=b.getBoundingClientRect(),target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                                      return b.contains(target)?b:null;
+                                  """,[bulk])
+                              for attempt in range(35):
+                                  button=visible_copy_button()
+                                  if button:
+                                      break
+                                  time.sleep(.1)
+                              assert button,(society,lang,bulk,'copy button is obscured')
+                              command(root+'/element/'+next(iter(button.values()))+'/click',{})
+                              for attempt in range(20):
+                                  ok=command(root+'/execute/async',{'args':[spec,bulk],'script':"""
+                                      const [spec,bulk,done]=arguments;
+                                      (async (spec,bulk)=>{
+                                        const [item]=await navigator.clipboard.read();
+                                        const plain=await (await item.getType('text/plain')).text();
+                                        const content=new DOMParser().parseFromString(await (await item.getType('text/html')).text(),'text/html').body;
+                                        return plain===spec.expected && content.textContent===plain &&
+                                          (!bulk || content.querySelectorAll('p').length===1) &&
+                                          [...content.querySelectorAll('strong,em')].every(x=>x.tagName.toLowerCase()===spec.tag) &&
+                                          [...content.querySelectorAll(spec.tag)].map(e=>e.textContent).join('|')===spec.journal+'|18' &&
+                                          !content.querySelector('mark,ins,del,.proposal-change');
+                                      })(spec,bulk).then(done,()=>done(false));
+                                  """})
+                                  if ok:
+                                      break
+                                  time.sleep(.1)
+                              assert ok,(society,lang,bulk,'unresolved page or copied formatting changed')
               print('Both clipboard MIME types preserve ambiguous pages for both societies and languages.')
               print('Year discrepancy comparison, review count and native Enter verified on desktop and mobile viewports.')
               print('Bulk list preview, clipboard, native paste and fallback checks passed for both societies.')
