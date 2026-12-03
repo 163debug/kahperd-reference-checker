@@ -84,14 +84,20 @@ const CitationInput=(()=>{
     return view.text===source?entries:entries.map(e=>sourceEntry(e,source,view));
   }
   function extractCanonical(source){
+    // One code unit per conjunction preserves source and style coordinates.
+    const layout=source.replace(/(?<![가-힣])([가-힣]{2,4})[과와](?=\s+([가-힣]{2,4}?)(?:[과와]\s+[가-힣]{2,4})*(?:\s+등)?\s*\()/g,
+      (raw,a,b)=>koreanPerson.test(a) && koreanPerson.test(b) && !nonAuthor.test(a)?a+',':raw);
     const entries=[];
     for(const match of source.matchAll(/\(([^()]*)\)/g)){
       if(/\n\s*\n/.test(match[0]))continue;
       let start=match.index,groups;
-      const end=start+match[0].length, date=yearsOnly.exec(match[1]);
+      const end=start+match[0].length;
+      const locator=/,\s*pp?\.\s*\d+(?:\s*[-–—]\s*\d+)?\s*$/i.exec(match[1]);
+      const identityText=locator?match[1].slice(0,locator.index):match[1];
+      const date=yearsOnly.exec(identityText);
       if(date){
         // Only inspect the nearby author list. Do not cross a paragraph boundary.
-        const left=source.slice(Math.max(0,start-1024),start).split(/\r?\n\s*\r?\n/).pop();
+        const left=layout.slice(Math.max(0,start-1024),start).split(/\r?\n\s*\r?\n/).pop();
         let candidate=beforeYear.exec(left);
         while(candidate && !identity(candidate[1])){
           const skip=candidate.index+candidate[1].match(/^[^\s,，&]+/)[0].length;
@@ -102,10 +108,17 @@ const CitationInput=(()=>{
         if(!candidate || numericResult(left,source.slice(end)) ||
            calendarContext(left) || /\n\s*\n/.test(candidate[0]))continue;
         start-=left.length-candidate.index;
+        const uncertain=/(?:^|[\s(])([가-힣]{2,4})[과와]\s+$/.exec(source.slice(Math.max(0,start-20),start));
+        if(uncertain && !nonAuthor.test(uncertain[1]) && /^[가-힣]/.test(candidate[1])){
+          const begin=start-uncertain[0].trimStart().length;
+          entries.push({start:begin,end,text:source.slice(begin,end),groups:[],uncertain:true,
+            hints:[uncertain[1],candidate[1].split(/[,，]/)[0].trim()],years:splitYears(date[1])});
+          continue;
+        }
         const yearStart=match.index-start+1+match[1].indexOf(date[1]);
-        groups=[{...identity(candidate[1]),author:candidate[1],start:0,authorEnd:candidate[1].length,yearStart,yearEnd:yearStart+date[1].length,years:splitYears(date[1])}];
+        groups=[{...identity(candidate[1]),author:source.slice(start,start+candidate[1].length),start:0,authorEnd:candidate[1].length,yearStart,yearEnd:yearStart+date[1].length,years:splitYears(date[1])}];
       }else{
-        groups=parenthetical(match[0]);
+        groups=parenthetical('('+identityText+')');
         if(!groups){
           const parts=[...match[1].matchAll(/[^;；]+/g)];
           const statistic=/^\s*(?:n|p|t|F|M|SD|SE|CI|OR|r)\s*[=<>≤≥≈]\s*[-+]?(?:\d+(?:\.\d+)?|\.\d+)\s*$/i;

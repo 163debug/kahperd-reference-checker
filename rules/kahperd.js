@@ -491,6 +491,10 @@ Kahperd.citation = function citation(original,context={}) {
   const input=typeof require==='function'?require('../citation-input.js'):CitationInput;
   const candidate=context.entry || input.extract(s)[0];
   const parsed=candidate?.text===s?candidate:null;
+  if(parsed?.uncertain){
+    warn('citation-identity',review,'citation',0,s.length,'공동저자의 범위를 확인하세요.','원자료에서 전체 저자 표기를 확인하세요.');
+    return finish(r);
+  }
   if(!parsed && !enclosed && !narrative) {
     warn('citation-structure',review,'citation',0,original.length,'저자와 연도의 범위를 확인하세요.','본문에서 한 인용 표현만 복사해 한 줄에 입력하세요.');
     return finish(r);
@@ -521,6 +525,10 @@ Kahperd.citation = function citation(original,context={}) {
       if(!latin && !raw.names.every(n=>/^[가-힣]/.test(n))){
         warn('citation-mixed-author',review,'parsing',p,end,'한글·로마자가 섞인 저자 표기를 확인하세요.','같은 문헌의 공동저자인지 원자료와 대조하세요.');
         continue;
+      }
+      if(parsed.narrative && !latin && raw.names.length>1){
+        for(const m of a.matchAll(/[과와]\s+(?=[가-힣])/g))
+          gap('citation-author-space',p+m.index,p+m.index+m[0].length,', ','citation','국문 공동저자를 쉼표와 공백으로 구분하세요.');
       }
       const separators=raw.withInitials?[]:[...a.matchAll(/\s*[,，]\s*(?:&\s*)?|\s*&\s*|\s+and\s+/g)];
       for(const [j,sep] of separators.entries()){

@@ -52,6 +52,7 @@ function invalidate(){records=[];overrides={};$('results').hidden=true;updateCou
 function updateCount(){
   const input=snapshot();
   entries=passageMode()?(rule.extract||CitationInput.extract)(input.text):ReferenceInput.entries(input.text,mode,input.styles,rule.starts);
+  for(const e of entries)if(e.breaks){e.text=e.raw;e.styles=e.rawStyles;}
   const notice=$('formatNotice');
   notice.hidden=mode!=='ref'||!input.text.trim();
   if(!notice.hidden)notice.textContent=lastPasteStatus
@@ -145,7 +146,7 @@ async function copyProposal(proposal,isCurrent=()=>true){
   if(!isCurrent())return;
   const status=await SuggestionView.write(proposal,navigator.clipboard,window.ClipboardItem);
   if(!isCurrent())return;
-  if(status==='rich')return toast('서식 포함 수정안을 복사했습니다.');
+  if(status==='rich')return toast('서식 포함 수정안을 복사했습니다. 한글 2020에서는 붙여넣은 서식을 확인하세요.');
   if(status==='plain')return toast('일반 텍스트로 복사했습니다.');
   const t=el('textarea',undefined,'manualcopy');t.value=proposal.text;t.readOnly=true;
   dialog('자동 복사 실패',el('p','아래 일반 텍스트를 선택해 직접 복사하세요.'),t);t.focus();t.select();
@@ -226,12 +227,21 @@ function bulkPanel(){
   actions.firstChild.id='bulkCopy';
   box.append(el('h3','전체 참고문헌 수정안'),stats,
     el('p','문자 또는 서식 제안이 적용된 문헌과 원자료·유형·서식 확인이 남은 문헌은 각각 집계하며 겹칠 수 있습니다. 유형 미확정·파싱 실패 항목은 검사 원문 그대로 포함합니다.','muted'),
-    label,notice,details,actions);
+    label,notice,details,actions,el('p','한글 2020 기본 붙여넣기에서는 굵게·기울임이 사라질 수 있습니다. 붙여넣은 뒤 서식을 확인하세요.','muted'));
   return {box,update};
+}
+function referenceResult(entry,type){
+  if(!entry.breaks)return rule.reference(entry.text,type,entry.styles);
+  const r=Kahperd.record(entry.raw);
+  r.status=rule.review;
+  for(const at of entry.breaks)r.issues.push({id:'wrap',level:rule.review,manual:true,start:at,end:at+1,
+    ref:'입력 처리 · 줄바꿈',message:'줄바꿈 앞뒤의 띄어쓰기를 확인해 주세요.',
+    advice:'원자료와 대조해 입력창에서 고친 뒤 다시 검사하세요. 전체 복사에는 원래 줄바꿈을 포함합니다.'});
+  return r;
 }
 function render(){
   const history=passageMode()?CitationInput.history(entries,$('citationScope').value==='complete'):null;
-  records=entries.map((entry,i)=>mode==='ref'?rule.reference(entry.text,overrides[i]||$('type').value,entry.styles):
+  records=entries.map((entry,i)=>mode==='ref'?referenceResult(entry,overrides[i]||$('type').value):
     rule.citation(entry.text,history?{entry,history:history[i]}:{count:$('count').value,occurrence:$('occurrence').value}));
   if(mode==='ref')rule.checkList?.(records);
   const out=$('results');out.hidden=false;out.replaceChildren();const head=el('div',undefined,'sectionhead');head.append(el('h2','검사 결과'));out.append(head);

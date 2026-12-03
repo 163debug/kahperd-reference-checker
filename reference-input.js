@@ -111,6 +111,26 @@ const ReferenceInput = (() => {
           for(let p=from;p<from+size;p++)group.styles.push(styles[p]);
         });
       }
+      // Keep an unverified word or locator break available for literal copying.
+      // A line wrap can split a Korean word or replace a real interword space.
+      const breaks=[];
+      let pos=0;
+      for(let i=0;i<parts.length-1;i++){
+        pos+=parts[i].length;
+        if(/[가-힣]$/u.test(parts[i]) && /^[가-힣]/u.test(parts[i+1]) ||
+           /(?:https?:\/\/|doi:\s*10\.|10\.\d{4,9}\/)\S*$/i.test(parts[i]) && /^\S/.test(parts[i+1]))breaks.push(pos);
+        pos++;
+      }
+      if(breaks.length){
+        group.breaks=breaks;
+        if(group.styles){
+          group.rawStyles=[];
+          parts.forEach((line,i)=>{
+            if(i)group.rawStyles.push(null);
+            group.rawStyles.push(...styles.slice(offsets[first+i],offsets[first+i]+line.length));
+          });
+        }
+      }
       groups.push(group);
       first=-1;
     }

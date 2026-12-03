@@ -103,7 +103,7 @@ const CrossCheck=(()=>{
     for(const e of known){
       let start=e.start,end=e.end;
       if(e.uncertain || profile && e.groups.some(g=>/^[A-Z]{2,}$/.test(g.author))){
-        failed(start,end,'특수 인용의 문헌·연도 또는 단체 약어를 확인하세요.');maskSpan(start,end);continue;
+        failed(start,end,'특수 인용의 문헌·연도 또는 단체 약어를 확인하세요.',e.hints||[],e.years||[]);maskSpan(start,end);continue;
       }
       const preceding=text.slice(Math.max(0,start-110),start),after=text.slice(end,end+50);
       const secondary=/\b(?:as cited in)\s*$|재인용\s*[:：]?\s*$/i.exec(preceding);

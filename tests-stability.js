@@ -223,3 +223,25 @@
     }
   }
 }
+
+{
+  for(const rule of [Kahperd,Kssm]){
+    const extract=rule.extract||CitationInput.extract;
+    function test(label,input,fn){ValidationSuite.cases.push({name:rule.name+' · '+label,input,expected:label,run(){const pass=Boolean(fn());return {pass,actual:pass?'일치':'불일치'};}});}
+    const refs='남서율, 채소담(2020). 고요한 관중석. 수변경기연구, 17(3), 41-59.\n채소담(2020). 단독 기록. 수변경기연구, 17(3), 41-59.';
+    for(const scope of ['full','partial']){
+      const text='남서율과 채소담(2020)은 논의했다.';
+      test('공저 인용의 대응 행 '+scope,text,()=>{
+        const r=CrossCheck.analyze(text,refs,scope,rule.crossProfile);
+        return r.rows[0].candidates[0].rows[0].index===1 && r.units[1].kind===(scope==='full'?'unused':'held') &&
+          extract(text)[0].groups[0].names.join('/')==='남서율/채소담';
+      });
+    }
+    for(const raw of ['(Linden, 2022, p. 43)','(남서율, 채소담, 2020, pp. 41–43)','Linden(2022, p. 43)']){
+      test('직접 인용 위치와 쪽수 '+raw,raw,()=>{const a=extract('“같다”'+raw+'. (N=2000)');return a.length===1 && a[0].start===4 && a[0].text===raw && a[0].groups[0].years.length===1;});
+    }
+    const raw='류태호(2005). 학원스포츠의 과제와 전망. 한국스포\n츠교육학회지, 12(2), 91-108.';
+    test('PDF 줄 경계의 원문과 복사 보존',raw,()=>{const e=ReferenceInput.entries(raw,'ref')[0];const r=referenceResult(e,'auto');
+      const m=SuggestionView.list([r],[e],rule);return e.breaks.length===1 && r.status===rule.review && m.text===raw && m.pending===1 && SuggestionView.content(m).textContent===raw;});
+  }
+}

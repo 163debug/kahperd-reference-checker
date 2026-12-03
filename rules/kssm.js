@@ -223,11 +223,11 @@ const Kssm=(()=>{
   function extract(text){return citations.extract(text,extractCanonical);}
   function extractCanonical(text){
     // One-to-one character substitutions keep all offsets in the user's original text.
-    const layout=text.replace(/(?<=[가-힣A-Za-z])[과와](?=\s+(?:[가-힣]{2,4}|[A-Z][a-z]+)\s*\()/g,',');
+    const layout=text.replace(/(?<=[A-Za-z])[과와](?=\s+(?:[가-힣]{2,4}|[A-Z][a-z]+)\s*\()/g,',');
     const entries=citations.extract(layout).map(e=>({...e,text:text.slice(e.start,e.end),groups:e.groups.map(g=>({...g,author:text.slice(e.start+g.start,e.start+g.authorEnd)}))}));
     for(const m of text.matchAll(/\(([^()\n]+?,\s*\d{4}[a-z]?),\s*pp?\.\s*[\d–,-]+(?:\s*[-–]\s*\d+)?\)/gi)){
       const e=citations.extract('('+m[1]+')')[0];
-      if(e)entries.push({...e,start:m.index,end:m.index+m[0].length,text:m[0]});
+      if(e && !entries.some(x=>x.start===m.index && x.end===m.index+m[0].length))entries.push({...e,start:m.index,end:m.index+m[0].length,text:m[0]});
     }
     for(const e of entries)e.quoted=/[”"]\s*$/.test(text.slice(Math.max(0,e.start-5),e.start));
     // Keep exceptional spans visible, even when their identity cannot be recovered.

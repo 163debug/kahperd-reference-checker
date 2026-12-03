@@ -112,6 +112,7 @@ const SuggestionView = (() => {
     const fragment=document.createDocumentFragment();
     for(const row of m.rows){
       const paragraph=document.createElement('p');
+      if(row.text.includes('\n'))paragraph.style.whiteSpace='pre-wrap';
       paragraph.append(render(row.after));
       fragment.append(paragraph);
     }
