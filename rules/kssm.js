@@ -236,12 +236,24 @@ const Kssm=(()=>{
     }
     for(const e of entries)e.quoted=/[”"]\s*$/.test(text.slice(Math.max(0,e.start-5),e.start));
     // Keep exceptional spans visible, even when their identity cannot be recovered.
-    const uncertain=[/(?:[가-힣]{2,4}\s+등|[A-Z][a-z’'-]+\s+et al\.)(?!(?:\s*)[(,，])(?=$|[\s.,;]|은|는|이|가)/gu,
+    const uncertain=[/(?<![\p{L}\p{N}])(?:([가-힣]{2,4})\s+등|([A-Z][a-z’'-]+)\s+et al\.)(?!(?:\s*)[(,，])(?=$|[\s.,;]|은|는|이|가|에\s*(?:따르면|의하면))/gu,
       /\([^()\n]*(?:in press|인쇄중|n\.\s*d\.|[“"][^()"”]+[”"]\s*,\s*\d{4})[^()\n]*\)/gi,
       /(?:\([A-Z]{2,}\)\s*)?\([A-Z]{2,},?\s*\d{4}\)|\([A-Z]{2,}\)\s*\(\d{4}\)/g];
     for(const pattern of uncertain)for(const m of text.matchAll(pattern)){
-      if(!entries.some(e=>e.start<m.index+m[0].length && e.end>m.index))
-        entries.push({start:m.index,end:m.index+m[0].length,text:m[0],groups:[],uncertain:true});
+      if(entries.some(e=>e.start<m.index+m[0].length && e.end>m.index))continue;
+      const end=m.index+m[0].length;
+      let hints=[];
+      if(pattern===uncertain[0]){
+        const name=m[1]||m[2];
+        if(m[1]){
+          const after=text.slice(end);
+          const preceding=entries.some(e=>e.end<=m.index && e.groups.some(g=>g.names[0]===name));
+          const attribution=/^에\s*(?:따르면|의하면)/.test(after) || /^(?:은|는|이|가)\s*(?:[^.!?\n]{0,32}\s)?(?:말했|보고했|보였|분석했|조사했|제시했|밝혔|주장했|연구했|설명했)/.test(after);
+          if(!preceding && !(citations.isKoreanPersonalName(name) && (attribution || text.trim()===m[0])))continue;
+        }
+        hints=[name.toLowerCase().replace(/[’‘]/g,"'")];
+      }
+      entries.push({start:m.index,end,text:m[0],groups:[],uncertain:true,hints});
     }
     return entries.sort((a,b)=>a.start-b.start);
   }

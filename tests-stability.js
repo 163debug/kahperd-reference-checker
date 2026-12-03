@@ -279,3 +279,30 @@
     }
   }
 }
+
+{
+  for(const rule of [Kahperd,Kssm]){
+    const profile=rule.crossProfile;
+    const refs=['김하늘, 박서윤(2025). 가상 경기. 가상학술지, 2(1), 3-4.',
+      '송하람(2021). 가상 관중석. 가상학술지, 2(1), 1-2.'].join('\n');
+    function add(label,body,fn){ValidationSuite.cases.push({name:rule.name+' · '+label,input:body,expected:label,run(){const pass=Boolean(fn());return {pass,actual:pass?'일치':'불일치'};}});}
+    for(const scope of ['full','partial']){
+      const raw='기념품, 간식 등 여러 물품을 제공했다(김하늘, 박서윤, 2026). 표지판 개선 등 다양한 대안을 검토했다(김하늘, 박서윤, 2026).';
+      add('나열·연도 차이·반복 위치 '+scope,raw,()=>{
+        const r=CrossCheck.analyze(raw,refs,scope,profile),row=r.rows[0];
+        return r.stats.reviewIssues===1 && r.stats.citeFail===0 && row.locations.length===2 &&
+          row.locations.every(l=>raw.slice(l.start,l.end)==='(김하늘, 박서윤, 2026)') && row.differences[0].unit.rows[0].index===1 &&
+          r.units[1].kind===(scope==='full'?'unused':'held');
+      });
+    }
+    const short='김하늘 등(2025)은 보고했다.';
+    add('연도 있는 축약 인용',short,()=>{const a=(rule.extract||CitationInput.extract)(short);return a.length===1 && a[0].groups[0].short && a[0].groups[0].years[0]==='2025';});
+    if(profile){
+      const raw='(김하늘, 박서윤, 2026). 김하늘 등은 보고했다.';
+      add('실제 불완전 인용은 관련 문헌만 보호',raw,()=>{
+        const r=CrossCheck.analyze(raw,refs,'partial',profile);
+        return r.stats.citeFail===1 && r.failures[0].hints.includes('김하늘') && !r.units[0].groupedReview && r.units[1].kind==='held';
+      });
+    }
+  }
+}

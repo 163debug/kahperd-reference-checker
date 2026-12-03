@@ -182,6 +182,6 @@ const CitationInput=(()=>{
       return contexts;
     });
   }
-  return {extract,history,canonicalView,sourceEntry,numericResult,calendarContext};
+  return {isKoreanPersonalName:name=>koreanPerson.test(name) && !nonAuthor.test(name),extract,history,canonicalView,sourceEntry,numericResult,calendarContext};
 })();
 if(typeof module!=='undefined')module.exports=CitationInput;
