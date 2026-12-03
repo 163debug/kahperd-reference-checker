@@ -245,3 +245,37 @@
       const m=SuggestionView.list([r],[e],rule);return e.breaks.length===1 && r.status===rule.review && m.text===raw && m.pending===1 && SuggestionView.content(m).textContent===raw;});
   }
 }
+
+{
+  const journal="최준규, 김필수, , 최준서(2022). 친환경 가치관이 프로스포츠 그린마케팅과 관람만족에 미치는 영향: MZ세대 소비자를 중심으로. 한국스포츠산업경영학회지, 27(6), 94–107.";
+  const proceedings="최효정과 윤순진(2025). 국내 마라톤 대회 참가자들의 친환경 행동 의도 -계획된 행동 이론과 규범 활성화 모형의 적용. 한국환경사회학회 학술대회 자료집, 2025(11), 157-160.";
+  for(const rule of [Kahperd,Kssm]){
+    function test(label,raw,fn){ValidationSuite.cases.push({name:rule.name+' · '+label,input:raw,expected:label,run(){const pass=Boolean(fn());return {pass,actual:pass?'일치':'불일치'};}});}
+    const normal='최준규, 김필수, 최준서',tail=journal.slice(journal.indexOf('(2022)'));
+    for(const authors of ['최준규,, 김필수, 최준서','최준규, 김필수, , 최준서',', 최준규, 김필수, 최준서','최준규, 김필수, 최준서,','최준규와 김필수 및 최준서','최준규 & 김필수 등 최준서','최준규과 김필수, 최준서',normal]){
+      const raw=authors+tail;
+      test('개인 저자 구분 · '+authors,raw,()=>{
+        const p=raw.indexOf('한국스포츠산업경영학회지'),end=raw.indexOf('(6)');
+        const r=rule.reference(raw,'auto',Array.from(raw,(_,i)=>({bold:i>=p&&i<end})));
+        return r.status===(authors===normal?rule.ok:rule.error) && r.suggested===normal+tail &&
+          r.formatChecks.every(x=>x.status===rule.ok) &&
+          r.edits.every(x=>x.end<=authors.length);
+      });
+    }
+    for(const [raw,type] of [['Alder, J. S., & Birch, R. (2020). Test title. Example Journal, 2(1), 3-9.','journal'],
+      ['문화체육관광부 및 국민체육진흥공단(2020). 자료.','auto'],
+      ['한국체육학회와 국민체육진흥공단(2020). 자료.','auto']]){
+      test('영문 이니셜 또는 단체명 보존',raw,()=>rule.reference(raw,type).suggested===raw);
+    }
+    for(const raw of [proceedings,proceedings.replace('(2025).','(2025)..'),proceedings.replace(/\(2025\).*/,'(2025). 유형 미정 자료.')]){
+      test('유형 또는 뒷부분 형식과 독립적인 저자 검사',raw,()=>{
+        const r=rule.reference(raw);
+        const m=SuggestionView.list([r],[{text:raw}],rule);
+        return r.status===rule.error && r.suggested.startsWith('최효정, 윤순진(2025).') &&
+          m.text.startsWith('최효정, 윤순진(2025).') &&
+          (r.type!=='auto' || m.text===raw.replace('최효정과 ','최효정, ') && m.pending===1) &&
+          (!raw.includes('(2025)..') || r.issues.some(i=>i.id==='year-stop'));
+      });
+    }
+  }
+}

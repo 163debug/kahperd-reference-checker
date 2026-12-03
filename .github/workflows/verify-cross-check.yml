@@ -391,6 +391,43 @@ jobs:
                       return $('results').querySelector('.cross-overview').textContent.includes('정상 일치2건') &&
                         $('results').querySelector('article').textContent.includes('목록 2번');
                   """),(society,'coauthor reference identity and quoted locator')
+              author_cases=[["최준규, 김필수, , 최준서(2022). 친환경 가치관이 프로스포츠 그린마케팅과 관람만족에 미치는 영향: MZ세대 소비자를 중심으로. 한국스포츠산업경영학회지, 27(6), 94–107.","최준규, 김필수, 최준서(2022). 친환경 가치관이 프로스포츠 그린마케팅과 관람만족에 미치는 영향: MZ세대 소비자를 중심으로. 한국스포츠산업경영학회지, 27(6), 94–107."],["최효정과 윤순진(2025). 국내 마라톤 대회 참가자들의 친환경 행동 의도 -계획된 행동 이론과 규범 활성화 모형의 적용. 한국환경사회학회 학술대회 자료집, 2025(11), 157-160.","최효정, 윤순진(2025). 국내 마라톤 대회 참가자들의 친환경 행동 의도 -계획된 행동 이론과 규범 활성화 모형의 적용. 한국환경사회학회 학술대회 자료집, 2025(11), 157-160."]]
+              for index,(raw,expected) in enumerate(author_cases):
+                  assert script("""
+                      const [raw,expected,index]=arguments;
+                      $('refMode').click();$('society').value='kssm';$('society').onchange();
+                      setInput('');editor.focus();
+                      const data=new DataTransfer(),at=raw.indexOf('한국스포츠산업경영학회지'),end=raw.indexOf('(6)');
+                      data.setData('text/plain',raw);
+                      data.setData('text/html',index===0?raw.slice(0,at)+'<strong>'+raw.slice(at,end)+'</strong>'+raw.slice(end):raw);
+                      editor.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+                      $('inspect').click();
+                      const preview=$('bulkPreview');preview.closest('details').open=true;
+                      const card=$('results').querySelector('article');
+                      return card.querySelector('.suggest')?.textContent===expected && preview.textContent===expected &&
+                        card.textContent.includes('수정 필요') && (index===0 || card.textContent.includes('자료집의 문헌 유형을 확인'));
+                  """,[raw,expected,index]),(index,'author diagnosis and preview')
+                  for bulk in [False,True]:
+                      for attempt in range(35):
+                          button=visible_copy_button()
+                          if button:break
+                          time.sleep(.1)
+                      assert button,(index,bulk,'author copy button')
+                      command(root+'/element/'+next(iter(button.values()))+'/click',{})
+                      for attempt in range(25):
+                          correct=command(root+'/execute/async',{'args':[expected,index],'script':"""
+                              const [expected,index,done]=arguments;
+                              (async()=>{const [item]=await navigator.clipboard.read(), html=await (await item.getType('text/html')).text();
+                                  const body=new DOMParser().parseFromString(html,'text/html').body;
+                                  const plain=await (await item.getType('text/plain')).text();
+                                  return body.textContent===expected && plain===expected &&
+                                    (index!==0 || [...body.querySelectorAll('strong')].map(s=>s.textContent).join('').includes('한국스포츠산업경영학회지, 27'));
+                              })().then(done,()=>done(false));
+                          """})
+                          if correct:break
+                          time.sleep(.1)
+                      assert correct,(index,bulk,'author amendments on clipboard')
+              print('Both reported author punctuation cases verified on screen and via the clipboard.')
               print('PDF raw clipboard and coauthor row identities verified.')
               print('Both clipboard MIME types preserve ambiguous pages for both societies and languages.')
               print('Year discrepancy comparison, review count and native Enter verified on desktop and mobile viewports.')

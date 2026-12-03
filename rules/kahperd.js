@@ -113,16 +113,19 @@ const Kahperd = (() => {
     const a=r.author, pos=r.original.indexOf(a);
     const flag=(id,msg,ref='author')=>note(r,id,review,ref,pos,pos+a.length,msg,sourcePrompt);
     if(/[가-힣]/.test(a)) {
-      const names=a.replace(/\s*[,，]$/,'');
-      if(inputParser.personalList(names)){
-        const gaps=/\s*(?:[,，]+|[.;·])\s*/g;
-        for(const gap of names.matchAll(gaps))
-          separator(r,'ko-author-comma','author',pos+gap.index,pos+gap.index+gap[0].length,', ','국문 저자 사이의 구분기호와 공백을 확인하세요.','앞 저자명에 쉼표를 붙이고 다음 저자까지 한 칸 띕니다.');
-        if(names!==a){
-          note(r,'ko-author-year-comma',error,'author',pos+names.length,yearStart,'마지막 국문 저자 이름과 연도 사이에 불필요한 쉼표가 있습니다.','쉼표와 공백을 지우고 마지막 저자명에 연도 괄호를 붙입니다.','');
-        }else separator(r,'year-position','year',pos+a.length,yearStart,'','국문 저자와 연도 괄호 사이에 공백이 있습니다.','국문 학술지 예시처럼 마지막 저자명에 연도 괄호를 붙입니다.');
-        r.author=names.replace(gaps,', ');
-      }else if(/[.;·]/.test(names)){
+      const list=inputParser.koreanAuthorList(a);
+      if(list){
+        for(const edit of list.edits){
+          const trailing=edit.end===a.length;
+          note(r,trailing?'ko-author-year-comma':'ko-author-comma',error,'author',
+            pos+edit.start,trailing?yearStart:pos+edit.end,
+            trailing?'마지막 국문 저자 이름 뒤에 불필요한 쉼표가 있습니다.':'국문 저자 목록의 구분기호를 확인하세요.',
+            '저자 사이에는 쉼표와 공백을 쓰고 목록 양끝의 쉼표는 지우세요.',edit.replacement);
+        }
+        if(!list.edits.some(edit=>edit.end===a.length))
+          separator(r,'year-position','year',pos+a.length,yearStart,'','국문 저자와 연도 괄호 사이에 공백이 있습니다.','국문 학술지 예시처럼 마지막 저자명에 연도 괄호를 붙입니다.');
+        r.author=list.names.join(', ');
+      }else if(/[.;·]/.test(a)){
         flag('ko-author-boundary','기호가 저자 사이의 구분인지 이름·단체명에 포함되는지 원자료에서 확인하세요.','parsing');
       }
       if(/(?:\s등|외\s*\d*\s*인?|et al\.)$/.test(a)) flag('ko-authors','국문 저자명을 모두 기재했는지 확인하세요.');
@@ -293,7 +296,12 @@ const Kahperd = (() => {
     r.type=selected==='auto'?guess(body,d):selected;
     if(d && r.type!=='journal'){
       const offset=original.indexOf(r.author);
-      for(const gap of inputParser.authorGaps(r.author))separator(r,'ko-author-comma','author',offset+gap.index,offset+gap.index+gap[0].length,', ','국문 저자 사이 구분기호를 확인하세요.','쉼표와 공백으로 구분하세요.');
+      const authorList=inputParser.koreanAuthorList(r.author);
+      for(const edit of authorList?.edits||[]){
+        note(r,'ko-author-comma',error,'author',offset+edit.start,offset+edit.end,
+          '국문 저자 목록의 구분기호를 확인하세요.','저자 사이에는 쉼표와 공백을 쓰고 목록 양끝의 쉼표는 지우세요.',edit.replacement);
+        r.edits.at(-1).safeAuthor=true;
+      }
     }
     if(r.type==='journal' && d) journal(r,start,end,styles,d.yearStart);
     else if(extraTypes[r.type] && d) extraTypes[r.type](r,start,end,d,styles);

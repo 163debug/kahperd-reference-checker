@@ -92,11 +92,13 @@ const SuggestionView = (() => {
     const rows=order.map(index=>{
       const r=records[index],styles=entries[index].styles;
       const preserve=r.type==='auto' || r.issues.some(i=>['year-unknown','header'].includes(i.id));
-      const proposal=model(preserve?{...r,edits:[],suggested:r.original,formatChecks:[],bookTitle:null,issues:[]}:r,styles);
+      const edits=preserve?r.edits.filter(e=>e.safeAuthor):r.edits;
+      const suggested=preserve?edits.reduceRight((text,e)=>text.slice(0,e.start)+e.replacement+text.slice(e.end),r.original):r.suggested;
+      const proposal=model(preserve?{...r,edits,suggested,formatChecks:[],bookTitle:null,issues:[]}:r,styles);
       // Count only edits actually applied by the existing suggestion generator.
       let cursor=0;
-      const applied=r.edits.filter(e=>{
-        if(preserve || e.start<cursor)return false;
+      const applied=edits.filter(e=>{
+        if(e.start<cursor)return false;
         cursor=e.end;
         return r.original.slice(e.start,e.end)!==e.replacement;
       });

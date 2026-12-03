@@ -18,9 +18,22 @@ const ReferenceInput = (() => {
     const names=text.split(/\s*(?:[,，]+|[.;·])\s*/);
     return names.length>1 && names.every(looksPersonal);
   }
-  function authorGaps(text){
-    if(!personalList(text))return [];
-    return [...text.matchAll(/\s*(?:[,，]+|[.;·])\s*/g)].filter(m=>m[0]!==', ');
+  function koreanAuthorList(text){
+    // Keep original offsets, including separators that would become empty names.
+    const gaps=[...text.matchAll(/\s*(?:[,，](?:\s*[,，])*|[.;·&]|\s+(?:및|등)\s+|[과와](?=\s))\s*/g)];
+    const names=[];
+    let cursor=0;
+    for(const gap of gaps){
+      const name=text.slice(cursor,gap.index);
+      if(name)names.push(name);
+      cursor=gap.index+gap[0].length;
+    }
+    if(cursor<text.length)names.push(text.slice(cursor));
+    if(!names.length || !(personalList(text) && !names.some(n=>institution.test(n))) && !names.every(looksPersonal))return null;
+    const edits=gaps.filter(gap=>gap[0]!==', ' || gap.index===0 || gap.index+gap[0].length===text.length)
+      .map(gap=>({start:gap.index,end:gap.index+gap[0].length,
+        replacement:gap.index===0 || gap.index+gap[0].length===text.length?'':', '}));
+    return {names,edits};
   }
   // Called only on the issue field of an anchored volume/issue/pages match.
   function issueField(raw){
@@ -53,7 +66,7 @@ const ReferenceInput = (() => {
   }
   function koreanDateHeader(prefix,afterDate){
     const names=prefix.trim().replace(/\s*[,，]$/,'');
-    if(personalList(names))return true;
+    if(personalList(names) || koreanAuthorList(prefix.trim()))return true;
     // Other list evidence can establish the year without identifying each
     // personal name or deciding whether punctuation belongs to an institution.
     return /^[가-힣]{2,12}(?:\s*[,，.;·]\s*[가-힣]{2,12})+$/.test(names) &&
@@ -73,7 +86,7 @@ const ReferenceInput = (() => {
     const m=year.exec(line);
     if(!m)return false;
     const prefix=line.slice(0,m.index);
-    if(authors(prefix))return true;
+    if(authors(prefix) || m[0].startsWith('(') && koreanAuthorList(prefix.trim()))return true;
     const after=line.slice(m.index+m[0].length);
     if(m[0].startsWith('(') && m[0].endsWith(')') && /^\s*\./.test(after) &&
        /[.;·]/.test(prefix) && koreanDateHeader(prefix,after))return true;
@@ -166,6 +179,6 @@ const ReferenceInput = (() => {
     if(record.issues.some(i=>i.manual))return '누락된 값은 원자료에서 확인해 직접 입력하세요.';
     return record.issues.length?'자동으로 수정할 항목이 없습니다. 위의 확인 사항을 검토해 주세요.':'자동으로 수정할 항목이 없습니다.';
   }
-  return {entries,suggestionMessage,personalList,koreanDateHeader,authorGaps,issueField,ambiguousPages,duplicateTitleStop,proceedings};
+  return {entries,suggestionMessage,personalList,koreanDateHeader,koreanAuthorList,issueField,ambiguousPages,duplicateTitleStop,proceedings};
 })();
 if(typeof module!=='undefined')module.exports=ReferenceInput;

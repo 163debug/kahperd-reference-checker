@@ -65,7 +65,12 @@ const Kssm=(()=>{
     else if(h[3].trim()!=='.')issue(r,'year-stop',error,ref,stampEnd,at,'날짜 뒤 마침표를 한 번만 쓰세요.','날짜와 제목을 마침표로 구분합니다.',body?'. ':'.');
     if(bareYear)issue(r,'date-brackets',error,ref,stampEnd-r.date.length,stampEnd,'연도 괄호가 빠졌습니다.','입력한 연도에 괄호를 씌우세요.','('+r.date+')');
     const authorOffset=original.indexOf(r.author);
-    for(const gap of input.authorGaps(r.author))issue(r,'author-separator',error,ref,authorOffset+gap.index,authorOffset+gap.index+gap[0].length,'국문 저자 사이 구분기호를 확인하세요.','쉼표와 공백으로 구분하세요.',', ');
+    const authorList=input.koreanAuthorList(r.author);
+    for(const edit of authorList?.edits||[]){
+      issue(r,'author-separator',error,rules.journal,authorOffset+edit.start,authorOffset+edit.end,
+        '국문 저자 목록의 구분기호를 확인하세요.','저자 사이에는 쉼표와 공백을 쓰고 목록 양끝의 쉼표는 지우세요.',edit.replacement);
+      r.edits.at(-1).safeAuthor=true;
+    }
     if(r.type==='auto' && input.proceedings(core)){
       warn('proceedings','학술대회 자료집의 문헌 유형을 확인하세요. 제20항에는 자료집 독립 작성 기준이 없습니다.');return finish(r);
     }
@@ -73,13 +78,13 @@ const Kssm=(()=>{
     const korean=/^[가-힣]/.test(r.author);
     const short=/(?:\s등|et al\.)$/i.test(r.author);
     const authorCore=r.author.replace(/[, ]*(?:\s등|et al\.)$/i,'').trim();
-    const koList=input.personalList(authorCore)?authorCore.split(/\s*(?:[,，]+|[.;·])\s*/):authorCore.split(/\s*(?:,|&)\s*/);
+    const koList=authorList?.names || (input.personalList(authorCore)?authorCore.split(/\s*(?:[,，]+|[.;·])\s*/):authorCore.split(/\s*(?:,|&)\s*/));
     const latin=[...authorCore.matchAll(person)];
     const residue=authorCore.replace(person,'').replace(/[,\s&]/g,'');
     r.names=koList.every(n=>/^[가-힣]{2,4}$/.test(n))?koList:latin.length&&!residue?latin.map(m=>m[0].trim()):null;
     if(r.type==='journal'){
       const offset=original.indexOf(r.author);
-      if(korean && r.names){
+      if(korean && r.names && !authorList){
         for(const m of r.author.matchAll(input.personalList(r.author)?/\s*&\s*/g:/\s*&\s*|,\s*/g))if(m[0]!==', ')issue(r,'author-separator',error,ref,offset+m.index,offset+m.index+m[0].length,'국문 저자 구분기호','쉼표와 공백으로 구분하세요.',', ');
       }else if(latin.length>1 && r.names && !short){
         const last=latin.at(-1),prev=latin.at(-2),a=prev.index+prev[0].trimEnd().length;

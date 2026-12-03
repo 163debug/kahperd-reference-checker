@@ -226,7 +226,7 @@ function bulkPanel(){
   actions.append(button('전체 수정안 서식 포함 복사',()=>{if(isCurrent())copyProposal(proposal,isCurrent);},'primary'),button('다시 검사하기',()=>inspect()));
   actions.firstChild.id='bulkCopy';
   box.append(el('h3','전체 참고문헌 수정안'),stats,
-    el('p','문자 또는 서식 제안이 적용된 문헌과 원자료·유형·서식 확인이 남은 문헌은 각각 집계하며 겹칠 수 있습니다. 유형 미확정·파싱 실패 항목은 검사 원문 그대로 포함합니다.','muted'),
+    el('p','문자 또는 서식 제안이 적용된 문헌과 원자료·유형·서식 확인이 남은 문헌은 각각 집계하며 겹칠 수 있습니다. 유형 미확정·파싱 실패 항목은 확실한 저자 구분기호 수정만 반영하고 나머지 원문을 보존합니다.','muted'),
     label,notice,details,actions,el('p','한글 2020 기본 붙여넣기에서는 굵게·기울임이 사라질 수 있습니다. 붙여넣은 뒤 서식을 확인하세요.','muted'));
   return {box,update};
 }
